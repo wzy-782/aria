@@ -244,9 +244,11 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         boolean toolsActive = CloudPromptAssembler.isToolsActive(request);
         boolean finalRound = request.toolContext() != null && request.toolContext().finalRound();
         CloudPromptAssembler.RequestProtocolOptions initialOptions =
-                resolveProtocolOptions(config, CloudPromptAssembler.targetReasoningEffort(config, request));
+                resolveProtocolOptions(config, CloudPromptAssembler.targetReasoningEffort(config, request), true);
         JsonObject payload = CloudPromptAssembler.buildTurnRequestPayload(config, request, initialOptions);
         boolean initialSentTools = payload.has(CloudPromptAssembler.PARAM_TOOLS);
+        boolean initialSentToolChoiceNone = finalRound
+                && "none".equals(readLowerString(payload.get(CloudPromptAssembler.PARAM_TOOL_CHOICE)));
         byte[] requestBytes = CloudPromptAssembler.CONTEXT_GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > MAX_REQUEST_BYTES) {
             return CompletableFuture.failedFuture(requestTooLargeException(requestBytes.length, MAX_REQUEST_BYTES));
@@ -260,6 +262,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 apiKey,
                 initialOptions,
                 initialSentTools,
+                initialSentToolChoiceNone,
+                true,
                 requestBytes,
                 MAX_REQUEST_BYTES,
                 opts -> CloudPromptAssembler.buildTurnRequestPayload(config, request, opts),
@@ -342,7 +346,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
         }
 
-        CloudPromptAssembler.RequestProtocolOptions initialOptions = resolveProtocolOptions(config, "none");
+        CloudPromptAssembler.RequestProtocolOptions initialOptions = resolveProtocolOptions(config, "none", false);
         JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(config, request, initialOptions);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES) {
@@ -357,6 +361,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 ambientTimeoutMs,
                 apiKey,
                 initialOptions,
+                false,
+                false,
                 false,
                 requestBytes,
                 CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
@@ -443,7 +449,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     0L));
         }
 
-        CloudPromptAssembler.RequestProtocolOptions initialOptions = resolveProtocolOptions(candidateConfig, "none");
+        CloudPromptAssembler.RequestProtocolOptions initialOptions =
+                resolveProtocolOptions(candidateConfig, "none", false);
         JsonObject probePayload = CloudPromptAssembler.buildConnectionProbePayload(candidateConfig, initialOptions);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(probePayload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > MAX_REQUEST_BYTES) {
@@ -457,6 +464,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 candidateConfig.timeoutMs(),
                 effectiveKey,
                 initialOptions,
+                false,
+                false,
                 false,
                 requestBytes,
                 MAX_REQUEST_BYTES,
@@ -521,7 +530,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     }
 
     private CloudPromptAssembler.RequestProtocolOptions resolveProtocolOptions(
-            CloudProviderConfig config, String targetEffort) {
+            CloudProviderConfig config, String targetEffort, boolean fallbackNoneToLow) {
         CloudPromptAssembler.RequestProtocolOptions defaults =
                 CloudPromptAssembler.defaultProtocolOptions(config, targetEffort);
         EndpointCapability cached = capabilityCache.get(capabilityCacheKey(config));
@@ -532,8 +541,11 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 ? cached.useMaxCompletionTokens()
                 : defaults.useMaxCompletionTokens();
         String effort = defaults.reasoningEffortOrNull();
-        if (effort != null && cached.omittedReasoningEfforts().contains(effort.trim().toLowerCase(Locale.ROOT))) {
-            effort = null;
+        if (effort != null) {
+            String normalized = effort.trim().toLowerCase(Locale.ROOT);
+            if (cached.omittedReasoningEfforts().contains(normalized)) {
+                effort = fallbackReasoningEffort(normalized, fallbackNoneToLow, cached.omittedReasoningEfforts());
+            }
         }
         boolean useNativeTools = cached.nativeToolsSupported() != null
                 ? cached.nativeToolsSupported()
@@ -541,7 +553,27 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         return new CloudPromptAssembler.RequestProtocolOptions(useMaxCompletion, effort, useNativeTools);
     }
 
+    private Set<String> omittedReasoningEffortsFor(CloudProviderConfig config) {
+        EndpointCapability cached = capabilityCache.get(capabilityCacheKey(config));
+        return cached == null ? Set.of() : cached.omittedReasoningEfforts();
+    }
+
+    private static String fallbackReasoningEffort(
+            String rejectedEffort, boolean fallbackNoneToLow, Set<String> omittedEfforts) {
+        if (fallbackNoneToLow
+                && "none".equals(rejectedEffort)
+                && (omittedEfforts == null || !omittedEfforts.contains("low"))) {
+            return "low";
+        }
+        return null;
+    }
+
     private void recordCapabilityAdaptation(CloudProviderConfig config, ProtocolAdaptation adaptation) {
+        if (adaptation.useMaxCompletionTokensOverride() == null
+                && adaptation.omittedReasoningEffort() == null
+                && adaptation.nativeToolsSupportedOverride() == null) {
+            return;
+        }
         String key = capabilityCacheKey(config);
         synchronized (capabilityCache) {
             EndpointCapability existing = capabilityCache.get(key);
@@ -630,15 +662,26 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     }
 
     private static ProtocolAdaptation detectProtocolAdaptation(
-            String bodyText, CloudPromptAssembler.RequestProtocolOptions sentOptions, boolean sentTools) {
+            String bodyText,
+            CloudPromptAssembler.RequestProtocolOptions sentOptions,
+            boolean sentTools,
+            boolean sentToolChoiceNone,
+            boolean fallbackNoneToLow,
+            Set<String> omittedEfforts) {
         if (bodyText == null || bodyText.isBlank() || sentOptions == null) {
             return null;
         }
-        return detectProtocolAdaptation(parseHttpError(bodyText), sentOptions, sentTools);
+        return detectProtocolAdaptation(
+                parseHttpError(bodyText), sentOptions, sentTools, sentToolChoiceNone, fallbackNoneToLow, omittedEfforts);
     }
 
     private static ProtocolAdaptation detectProtocolAdaptation(
-            ParsedHttpError error, CloudPromptAssembler.RequestProtocolOptions sentOptions, boolean sentTools) {
+            ParsedHttpError error,
+            CloudPromptAssembler.RequestProtocolOptions sentOptions,
+            boolean sentTools,
+            boolean sentToolChoiceNone,
+            boolean fallbackNoneToLow,
+            Set<String> omittedEfforts) {
         if (error == null || sentOptions == null) {
             return null;
         }
@@ -680,22 +723,25 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 return null;
             }
             if (effort != null && param.equals(reasoningParam)) {
+                String normalizedEffort = effort.trim().toLowerCase(Locale.ROOT);
+                String nextEffort = fallbackReasoningEffort(normalizedEffort, fallbackNoneToLow, omittedEfforts);
                 return new ProtocolAdaptation(
                         new CloudPromptAssembler.RequestProtocolOptions(
-                                sentOptions.useMaxCompletionTokens(), null, useNativeTools),
+                                sentOptions.useMaxCompletionTokens(), nextEffort, useNativeTools),
                         null,
-                        effort.trim().toLowerCase(Locale.ROOT),
+                        normalizedEffort,
                         null);
             }
-            if (sentTools && useNativeTools
-                    && (param.equals(CloudPromptAssembler.PARAM_TOOLS)
-                            || param.equals(CloudPromptAssembler.PARAM_TOOL_CHOICE))) {
+            if (sentTools && useNativeTools && isToolsParam(param)) {
+                boolean ephemeralToolChoiceNone = sentToolChoiceNone
+                        && param.equals(CloudPromptAssembler.PARAM_TOOL_CHOICE)
+                        && (isValueOrRangeError || msg.contains("not one of"));
                 return new ProtocolAdaptation(
                         new CloudPromptAssembler.RequestProtocolOptions(
                                 sentOptions.useMaxCompletionTokens(), effort, false),
                         null,
                         null,
-                        Boolean.FALSE);
+                        ephemeralToolChoiceNone ? null : Boolean.FALSE);
             }
             return null;
         }
@@ -709,11 +755,13 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                         || primaryMsg.contains("invalid")
                         || code.contains("invalid")
                         || primaryMsg.contains("not one of"))) {
+            String normalizedEffort = effort.trim().toLowerCase(Locale.ROOT);
+            String nextEffort = fallbackReasoningEffort(normalizedEffort, fallbackNoneToLow, omittedEfforts);
             return new ProtocolAdaptation(
                     new CloudPromptAssembler.RequestProtocolOptions(
-                            sentOptions.useMaxCompletionTokens(), null, useNativeTools),
+                            sentOptions.useMaxCompletionTokens(), nextEffort, useNativeTools),
                     null,
-                    effort.trim().toLowerCase(Locale.ROOT),
+                    normalizedEffort,
                     null);
         }
 
@@ -736,14 +784,24 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         }
 
         if (sentTools && useNativeTools && isNativeToolsUnsupportedMessage(primaryMsg, hasPrimaryUnsupported)) {
+            boolean ephemeralToolChoiceNone = sentToolChoiceNone
+                    && primaryMsg.contains(CloudPromptAssembler.PARAM_TOOL_CHOICE)
+                    && (isValueOrRangeError || primaryMsg.contains("not one of"));
             return new ProtocolAdaptation(
                     new CloudPromptAssembler.RequestProtocolOptions(
                             sentOptions.useMaxCompletionTokens(), effort, false),
                     null,
                     null,
-                    Boolean.FALSE);
+                    ephemeralToolChoiceNone ? null : Boolean.FALSE);
         }
         return null;
+    }
+
+    private static boolean isToolsParam(String param) {
+        return param.equals(CloudPromptAssembler.PARAM_TOOLS)
+                || param.equals(CloudPromptAssembler.PARAM_TOOL_CHOICE)
+                || param.startsWith("tools[")
+                || param.startsWith("tools.");
     }
 
     private static boolean isNativeToolsUnsupportedMessage(String primaryMsg, boolean hasPrimaryUnsupported) {
@@ -812,6 +870,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             String apiKey,
             CloudPromptAssembler.RequestProtocolOptions initialOptions,
             boolean initialSentTools,
+            boolean initialSentToolChoiceNone,
+            boolean fallbackNoneToLow,
             byte[] initialRequestBytes,
             int maxRequestBytes,
             Function<CloudPromptAssembler.RequestProtocolOptions, JsonObject> payloadBuilder,
@@ -883,7 +943,13 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 String badRequestBody = outcome.badRequestBody();
                 int remainingMs = remainingTimeoutMs(startNanos, timeoutMs);
                 ProtocolAdaptation adaptation = (!shutdown.get() && remainingMs > 0)
-                        ? detectProtocolAdaptation(badRequestBody, initialOptions, initialSentTools)
+                        ? detectProtocolAdaptation(
+                                badRequestBody,
+                                initialOptions,
+                                initialSentTools,
+                                initialSentToolChoiceNone,
+                                fallbackNoneToLow,
+                                omittedReasoningEffortsFor(config))
                         : null;
                 if (adaptation == null) {
                     failWithHttp400(outerFuture, badRequestBody, apiKey, safeEndpoint);
@@ -892,6 +958,9 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
                 JsonObject retryPayload = payloadBuilder.apply(adaptation.nextOptions());
                 boolean retrySentTools = retryPayload.has(CloudPromptAssembler.PARAM_TOOLS);
+                boolean retrySentToolChoiceNone = initialSentToolChoiceNone
+                        && retrySentTools
+                        && "none".equals(readLowerString(retryPayload.get(CloudPromptAssembler.PARAM_TOOL_CHOICE)));
                 byte[] retryBytes = CloudPromptAssembler.CONTEXT_GSON.toJson(retryPayload)
                         .getBytes(StandardCharsets.UTF_8);
                 if (retryBytes.length > maxRequestBytes) {
@@ -960,6 +1029,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                                 initialOptions,
                                 adaptation,
                                 retrySentTools,
+                                retrySentToolChoiceNone,
+                                fallbackNoneToLow,
                                 badRequestBody,
                                 retryOutcome.badRequestBody(),
                                 apiKey,
@@ -989,13 +1060,24 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             CloudPromptAssembler.RequestProtocolOptions initialOptions,
             ProtocolAdaptation adaptation,
             boolean retrySentTools,
+            boolean retrySentToolChoiceNone,
+            boolean fallbackNoneToLow,
             String initialBadRequestBody,
             String retryBadBody,
             String apiKey,
             String safeEndpoint) {
         ParsedHttpError retryErr400 = parseHttpError(retryBadBody);
-        ProtocolAdaptation secondAdaptation =
-                detectProtocolAdaptation(retryErr400, adaptation.nextOptions(), retrySentTools);
+        ProtocolAdaptation secondAdaptation = detectProtocolAdaptation(
+                retryErr400,
+                adaptation.nextOptions(),
+                retrySentTools,
+                retrySentToolChoiceNone,
+                fallbackNoneToLow,
+                omittedReasoningEffortsFor(config));
+        boolean secondDisablesTools = secondAdaptation != null
+                && (secondAdaptation.nativeToolsSupportedOverride() != null
+                        || (adaptation.nextOptions().useNativeTools()
+                                && !secondAdaptation.nextOptions().useNativeTools()));
 
         if (adaptation.useMaxCompletionTokensOverride() != null) {
             String swappedParam = adaptation.nextOptions().useMaxCompletionTokens()
@@ -1031,7 +1113,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 return;
             }
             boolean failsOnDifferentParam = !retryErr400.param().isEmpty()
-                    || (secondAdaptation != null && secondAdaptation.omittedReasoningEffort() != null);
+                    || (secondAdaptation != null && secondAdaptation.omittedReasoningEffort() != null)
+                    || secondDisablesTools;
             if (failsOnDifferentParam) {
                 recordCapabilityAdaptation(config, adaptation);
             }
@@ -1044,7 +1127,17 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     (!retryErr400.param().isEmpty()
                                     && !retryErr400.param().equals(CloudPromptAssembler.PARAM_REASONING_EFFORT))
                             || (secondAdaptation != null
-                                    && secondAdaptation.useMaxCompletionTokensOverride() != null);
+                                    && secondAdaptation.useMaxCompletionTokensOverride() != null)
+                            || secondDisablesTools;
+            if (failsOnDifferentParam) {
+                recordCapabilityAdaptation(config, adaptation);
+            }
+        } else if (adaptation.nativeToolsSupportedOverride() != null) {
+            boolean failsOnDifferentParam =
+                    (!retryErr400.param().isEmpty() && !isToolsParam(retryErr400.param()))
+                            || (secondAdaptation != null
+                                    && (secondAdaptation.useMaxCompletionTokensOverride() != null
+                                            || secondAdaptation.omittedReasoningEffort() != null));
             if (failsOnDifferentParam) {
                 recordCapabilityAdaptation(config, adaptation);
             }

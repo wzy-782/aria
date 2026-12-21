@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -206,5 +207,91 @@ class TurnTraceRecorderTest {
         } finally {
             rt.shutdown();
         }
+    }
+
+    @Test
+    void exportRejectsSymlinkedParentDirectoryBeforeCreatingDirectories() throws Exception {
+        TurnTraceRecorder recorder = new TurnTraceRecorder(true, () -> 1_800_000_000_000L);
+        var b = recorder.beginTurn(SESSION_A, "req-sym", 1L, System.nanoTime(), "aria", false, "hi", null);
+        recorder.record(SESSION_A, b.buildOnce("ok", "", ""));
+
+        Path gameDir = Files.createDirectory(tempDir.resolve("game"));
+        Path outside = Files.createDirectory(tempDir.resolve("outside"));
+        Path linkedRuntime = gameDir.resolve(".aria_runtime");
+        Files.createSymbolicLink(linkedRuntime, outside);
+
+        // 1) .aria_runtime symlinked, exports does not exist yet -> rejected without creating outside/exports.
+        assertThrows(IOException.class, () -> recorder.export(linkedRuntime.resolve("exports"), SESSION_A));
+        assertFalse(Files.exists(outside.resolve("exports")));
+
+        // 2) .aria_runtime symlinked, exports already exists inside outside -> still rejected, no file written.
+        Path outsideExports = Files.createDirectory(outside.resolve("exports"));
+        assertThrows(IOException.class, () -> recorder.export(linkedRuntime.resolve("exports"), SESSION_A));
+        assertEquals(0, outsideExports.toFile().list().length);
+
+        // 3) Nested path under symlinked .aria_runtime -> rejected.
+        assertThrows(IOException.class, () -> recorder.export(linkedRuntime.resolve("exports/nested"), SESSION_A));
+        assertFalse(Files.exists(outsideExports.resolve("nested")));
+
+        // 4) Dangling symlinked parent -> rejected.
+        Path dangling = gameDir.resolve("dangling-parent");
+        Files.createSymbolicLink(dangling, tempDir.resolve("does-not-exist"));
+        assertThrows(IOException.class, () -> recorder.export(dangling.resolve("exports"), SESSION_A));
+        assertFalse(Files.exists(tempDir.resolve("does-not-exist")));
+
+        // 5) Real .aria_runtime/exports under a symlinked ancestor (like OS /var -> /private/var) still works.
+        Path realRoot = Files.createDirectory(tempDir.resolve("real-root"));
+        Path realInstance = Files.createDirectory(realRoot.resolve("instance"));
+        Path rootLink = tempDir.resolve("os-root-link");
+        Files.createSymbolicLink(rootLink, realRoot);
+        var ok = recorder.export(rootLink.resolve("instance/.aria_runtime/exports"), SESSION_A);
+        assertTrue(Files.exists(ok.filePath()));
+        assertTrue(Files.exists(realInstance.resolve(".aria_runtime/exports")));
+    }
+
+    @Test
+    void nonSkApiKeysAreRedactedOnRecordAndExportWithoutStoringKey() throws Exception {
+        String key1 = "AIzaSyDemoSecret123456";
+        String key2 = "gsk_demo_export_secret_7890";
+        AtomicReference<String> activeKey = new AtomicReference<>(key1);
+        TurnTraceRecorder recorder = new TurnTraceRecorder(true, () -> 1_800_000_000_000L, activeKey::get);
+
+        var b1 = recorder.beginTurn(
+                SESSION_A, "req-k1", 1L, System.nanoTime(), "aria", false,
+                "my key is " + key1 + " and later " + key2,
+                new TurnTraceRecorder.CapturedContextSummary("overworld", "plains", "", "", "", 0, "", key1));
+        b1.recordRound(1, false, "stop", true, "raw " + key1, null, 5L);
+        b1.attachToolResults(
+                1,
+                List.of(new PlanningToolRequest("c1", "inspect_item", Map.of("q", key1), "")),
+                List.of(new PlanningToolResult("c1", "inspect_item", true, false, "OK", "ok",
+                        List.of(), List.of(), List.of(), "out " + key1, false)),
+                List.of());
+        recorder.record(SESSION_A, b1.buildOnce("reply " + key1, "", ""));
+
+        // Clear key1: snapshot must already have key1 redacted.
+        activeKey.set(null);
+        TurnTraceRecorder.TurnTrace snap = recorder.snapshot(SESSION_A).getFirst();
+        assertFalse(snap.toString().contains(key1), snap.toString());
+        assertTrue(snap.playerMessage().contains("[REDACTED]"));
+
+        // Confirm key1 was NOT cached by the recorder.
+        var b2 = recorder.beginTurn(SESSION_A, "req-k2", 2L, System.nanoTime(), "aria", false, "plain " + key1, null);
+        assertTrue(b2.buildOnce("ok", "", "").playerMessage().contains(key1));
+
+        // Rotate supplier to key2 before export: export scrubs key2 from the previously recorded turn too.
+        activeKey.set(key2);
+        var exported = recorder.export(tempDir.resolve("k-exports"), SESSION_A);
+        String md = Files.readString(exported.filePath(), StandardCharsets.UTF_8);
+        assertFalse(md.contains(key1), md);
+        assertFalse(md.contains(key2), md);
+
+        // #23: turn begun while enabled is dropped if disabled and cleared before record().
+        var b3 = recorder.beginTurn(SESSION_A, "req-k3", 3L, System.nanoTime(), "aria", false, "late", null);
+        TurnTraceRecorder.TurnTrace late = b3.buildOnce("late", "", "");
+        recorder.setEnabled(false);
+        recorder.clear(SESSION_A);
+        recorder.record(SESSION_A, late);
+        assertEquals(0, recorder.status(SESSION_A).recordedTurns());
     }
 }

@@ -38,6 +38,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -72,6 +73,7 @@ public final class TurnTraceRecorder implements TurnTracePort {
     private final boolean propertyEnabled;
     private final AtomicBoolean enabled;
     private final LongSupplier clockMs;
+    private final Supplier<String> activeSecretSupplier;
     private final AtomicLong exportSeq = new AtomicLong(0L);
     private final Object lock = new Object();
     private final LinkedHashMap<SessionContext, ArrayDeque<TurnTrace>> sessions =
@@ -85,13 +87,27 @@ public final class TurnTraceRecorder implements TurnTracePort {
             };
 
     public TurnTraceRecorder() {
-        this(Boolean.getBoolean(PROPERTY_NAME), System::currentTimeMillis);
+        this(Boolean.getBoolean(PROPERTY_NAME), System::currentTimeMillis, null);
+    }
+
+    public TurnTraceRecorder(Supplier<String> activeSecretSupplier) {
+        this(Boolean.getBoolean(PROPERTY_NAME), System::currentTimeMillis, activeSecretSupplier);
     }
 
     TurnTraceRecorder(boolean propertyEnabled, LongSupplier clockMs) {
+        this(propertyEnabled, clockMs, null);
+    }
+
+    TurnTraceRecorder(boolean propertyEnabled, LongSupplier clockMs, Supplier<String> activeSecretSupplier) {
         this.propertyEnabled = propertyEnabled;
         this.enabled = new AtomicBoolean(propertyEnabled);
         this.clockMs = clockMs == null ? System::currentTimeMillis : clockMs;
+        this.activeSecretSupplier = activeSecretSupplier == null ? () -> null : activeSecretSupplier;
+    }
+
+    private String currentSecret() {
+        String secret = activeSecretSupplier.get();
+        return (secret == null || secret.isBlank()) ? null : secret;
     }
 
     public record CapturedContextSummary(
@@ -239,7 +255,6 @@ public final class TurnTraceRecorder implements TurnTracePort {
 
     /** Thread-safe per-turn accumulator created only while tracing is enabled. */
     final class TurnBuilder {
-        private final SessionContext session;
         private final String playerUuid;
         private final String requestId;
         private final long timestampMs;
@@ -261,15 +276,15 @@ public final class TurnTraceRecorder implements TurnTracePort {
                 boolean planningActive,
                 String playerMessage,
                 CapturedContextSummary capturedContext) {
-            this.session = session;
+            String secret = currentSecret();
             this.playerUuid = session.playerUuid();
-            this.requestId = redactAndBound(requestId, 128, playerUuid);
+            this.requestId = redactAndBound(requestId, 128, playerUuid, secret);
             this.timestampMs = timestampMs;
             this.startNanos = startNanos;
-            this.companionId = redactAndBound(companionId, 32, playerUuid);
+            this.companionId = redactAndBound(companionId, 32, playerUuid, secret);
             this.planningActive = planningActive;
-            this.playerMessage = redactAndBound(playerMessage, MAX_PLAYER_MESSAGE_CHARS, playerUuid);
-            this.capturedContext = capturedContext == null ? CapturedContextSummary.EMPTY : capturedContext;
+            this.playerMessage = redactAndBound(playerMessage, MAX_PLAYER_MESSAGE_CHARS, playerUuid, secret);
+            this.capturedContext = redactContext(capturedContext, playerUuid, secret);
         }
 
         synchronized void setPlanningActive(boolean planningActive) {
@@ -280,11 +295,12 @@ public final class TurnTraceRecorder implements TurnTracePort {
             if (notes == null || notes.isEmpty()) {
                 return;
             }
+            String secret = currentSecret();
             for (String note : notes) {
                 if (guardNotes.size() >= MAX_GUARD_NOTES) {
                     break;
                 }
-                String clean = redactAndBound(note, 160, playerUuid);
+                String clean = redactAndBound(note, 160, playerUuid, secret);
                 if (!clean.isEmpty()) {
                     guardNotes.add(clean);
                 }
@@ -302,12 +318,13 @@ public final class TurnTraceRecorder implements TurnTracePort {
             if (rounds.size() >= MAX_ROUNDS_PER_TURN) {
                 return;
             }
+            String secret = currentSecret();
             rounds.add(new RoundTrace(
                     round,
                     finalRound,
-                    redactAndBound(finishReason, 48, playerUuid),
+                    redactAndBound(finishReason, 48, playerUuid, secret),
                     nativeToolCalls,
-                    redactAndBound(rawModelContent, MAX_RAW_MODEL_CONTENT_CHARS, playerUuid),
+                    redactAndBound(rawModelContent, MAX_RAW_MODEL_CONTENT_CHARS, playerUuid, secret),
                     List.of(),
                     List.of(),
                     UsageTrace.from(usage),
@@ -319,6 +336,7 @@ public final class TurnTraceRecorder implements TurnTracePort {
                 List<PlanningToolRequest> requests,
                 List<PlanningToolResult> results,
                 List<ExternalDocumentEvidence> extraDocs) {
+            String secret = currentSecret();
             List<ToolCallTrace> callTraces = new ArrayList<>();
             List<ExternalDocTrace> docTraces = new ArrayList<>();
             Set<String> seenDocIds = new LinkedHashSet<>();
@@ -338,19 +356,19 @@ public final class TurnTraceRecorder implements TurnTracePort {
                         break;
                     }
                 }
-                callTraces.add(toToolCallTrace(req.toolName(), req.arguments(), matched, playerUuid));
+                callTraces.add(toToolCallTrace(req.toolName(), req.arguments(), matched, playerUuid, secret));
                 if (matched != null) {
-                    collectDocs(matched.addedExternalDocs(), docTraces, seenDocIds, playerUuid);
+                    collectDocs(matched.addedExternalDocs(), docTraces, seenDocIds, playerUuid, secret);
                 }
             }
             for (int i = 0; i < safeResults.size() && callTraces.size() < MAX_TOOL_CALLS_PER_ROUND; i++) {
                 PlanningToolResult res = safeResults.get(i);
                 if (!consumed[i] && res != null) {
-                    callTraces.add(toToolCallTrace(res.toolName(), Map.of(), res, playerUuid));
-                    collectDocs(res.addedExternalDocs(), docTraces, seenDocIds, playerUuid);
+                    callTraces.add(toToolCallTrace(res.toolName(), Map.of(), res, playerUuid, secret));
+                    collectDocs(res.addedExternalDocs(), docTraces, seenDocIds, playerUuid, secret);
                 }
             }
-            collectDocs(extraDocs, docTraces, seenDocIds, playerUuid);
+            collectDocs(extraDocs, docTraces, seenDocIds, playerUuid, secret);
 
             for (int i = rounds.size() - 1; i >= 0; i--) {
                 RoundTrace existing = rounds.get(i);
@@ -380,6 +398,7 @@ public final class TurnTraceRecorder implements TurnTracePort {
                 return null;
             }
             long totalLatencyMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
+            String secret = currentSecret();
             synchronized (this) {
                 return new TurnTrace(
                         requestId,
@@ -390,15 +409,11 @@ public final class TurnTraceRecorder implements TurnTracePort {
                         capturedContext,
                         List.copyOf(rounds),
                         List.copyOf(guardNotes),
-                        redactAndBound(finalReply, MAX_FINAL_REPLY_CHARS, playerUuid),
-                        redactAndBound(errorCode, 64, playerUuid),
-                        redactAndBound(errorMessage, MAX_ERROR_MESSAGE_CHARS, playerUuid),
+                        redactAndBound(finalReply, MAX_FINAL_REPLY_CHARS, playerUuid, secret),
+                        redactAndBound(errorCode, 64, playerUuid, secret),
+                        redactAndBound(errorMessage, MAX_ERROR_MESSAGE_CHARS, playerUuid, secret),
                         totalLatencyMs);
             }
-        }
-
-        SessionContext session() {
-            return session;
         }
     }
 
@@ -463,10 +478,13 @@ public final class TurnTraceRecorder implements TurnTracePort {
     }
 
     void record(SessionContext session, TurnTrace trace) {
-        if (!enabled.get() || session == null || trace == null) {
+        if (session == null || trace == null) {
             return;
         }
         synchronized (lock) {
+            if (!enabled.get()) {
+                return;
+            }
             ArrayDeque<TurnTrace> deque = sessions.computeIfAbsent(session, ignored -> new ArrayDeque<>());
             while (deque.size() >= MAX_TURNS_PER_SESSION) {
                 deque.removeFirst();
@@ -492,9 +510,7 @@ public final class TurnTraceRecorder implements TurnTracePort {
             throw new IllegalArgumentException("session must not be null");
         }
         Path normalizedDir = exportDir.toAbsolutePath().normalize();
-        if (Files.exists(normalizedDir, LinkOption.NOFOLLOW_LINKS) && Files.isSymbolicLink(normalizedDir)) {
-            throw new IOException("Export directory must not be a symbolic link");
-        }
+        rejectSymlinkedExportPath(normalizedDir);
 
         Instant exportedAt = Instant.ofEpochMilli(clockMs.getAsLong());
         String sessionLabel = "session-" + shortHash(
@@ -507,13 +523,21 @@ public final class TurnTraceRecorder implements TurnTracePort {
         }
 
         List<TurnTrace> turns = snapshot(session);
-        String markdown = formatMarkdown(sessionLabel, exportedAt, turns, session.playerUuid());
+        String markdown = formatMarkdown(sessionLabel, exportedAt, turns, session.playerUuid(), currentSecret());
         byte[] bytes = markdown.getBytes(StandardCharsets.UTF_8);
 
         Files.createDirectories(normalizedDir);
-        if (Files.isSymbolicLink(normalizedDir)
-                || (Files.exists(resolved, LinkOption.NOFOLLOW_LINKS) && Files.isSymbolicLink(resolved))) {
+        rejectSymlinkedExportPath(normalizedDir);
+        if (Files.isSymbolicLink(resolved)) {
             throw new IOException("Export target must not be a symbolic link");
+        }
+        Path parent = normalizedDir.getParent();
+        if (parent != null) {
+            Path realParent = parent.toRealPath();
+            Path realDir = normalizedDir.toRealPath();
+            if (!realDir.startsWith(realParent)) {
+                throw new IOException("Export directory escaped parent directory");
+            }
         }
         Path tmpFile = normalizedDir.resolve(fileName + ".tmp." + UUID.randomUUID());
         boolean moved = false;
@@ -544,8 +568,27 @@ public final class TurnTraceRecorder implements TurnTracePort {
         return new ExportResult(resolved, turns.size(), bytes.length);
     }
 
+    private static void rejectSymlinkedExportPath(Path normalizedDir) throws IOException {
+        if (Files.isSymbolicLink(normalizedDir)) {
+            throw new IOException("Export directory must not be a symbolic link");
+        }
+        Path parent = normalizedDir.getParent();
+        boolean sawExisting = false;
+        for (Path cur = parent; cur != null; cur = cur.getParent()) {
+            Path name = cur.getFileName();
+            boolean isRuntimeDir = name != null && ".aria_runtime".equals(name.toString());
+            // Check direct parent, first existing ancestor, and any .aria_runtime dir, sparing OS root links like /var.
+            if ((cur.equals(parent) || !sawExisting || isRuntimeDir) && Files.isSymbolicLink(cur)) {
+                throw new IOException("Export parent directory must not be a symbolic link");
+            }
+            if (!sawExisting && Files.exists(cur, LinkOption.NOFOLLOW_LINKS)) {
+                sawExisting = true;
+            }
+        }
+    }
+
     private static String formatMarkdown(
-            String sessionLabel, Instant exportedAt, List<TurnTrace> turns, String playerUuid) {
+            String sessionLabel, Instant exportedAt, List<TurnTrace> turns, String playerUuid, String activeSecret) {
         StringBuilder sb = new StringBuilder(4_096);
         sb.append("# Aria Turn Trace\n\n");
         sb.append("- session: `").append(sessionLabel).append("`\n");
@@ -558,20 +601,20 @@ public final class TurnTraceRecorder implements TurnTracePort {
         for (int i = 0; i < turns.size(); i++) {
             TurnTrace t = turns.get(i);
             sb.append("\n---\n\n## Turn ").append(i + 1).append(": `")
-                    .append(inline(t.requestId(), playerUuid)).append("`\n\n");
+                    .append(inline(t.requestId(), playerUuid, activeSecret)).append("`\n\n");
             sb.append("- timestamp_ms: ").append(t.timestampMs()).append('\n');
-            sb.append("- companion_id: `").append(inline(t.companionId(), playerUuid)).append("`\n");
+            sb.append("- companion_id: `").append(inline(t.companionId(), playerUuid, activeSecret)).append("`\n");
             sb.append("- planning_active: ").append(t.planningActive()).append('\n');
             sb.append("- total_latency_ms: ").append(t.totalLatencyMs()).append('\n');
             CapturedContextSummary ctx = t.capturedContext();
-            sb.append("- context: dimension=`").append(inline(ctx.dimension(), playerUuid))
-                    .append("`, biome=`").append(inline(ctx.biome(), playerUuid))
-                    .append("`, main_hand=`").append(inline(ctx.mainHandItemId(), playerUuid))
-                    .append("`, main_hand_mod=`").append(inline(ctx.mainHandModId(), playerUuid))
-                    .append("`, changed_from=`").append(inline(ctx.mainHandChangedFrom(), playerUuid))
+            sb.append("- context: dimension=`").append(inline(ctx.dimension(), playerUuid, activeSecret))
+                    .append("`, biome=`").append(inline(ctx.biome(), playerUuid, activeSecret))
+                    .append("`, main_hand=`").append(inline(ctx.mainHandItemId(), playerUuid, activeSecret))
+                    .append("`, main_hand_mod=`").append(inline(ctx.mainHandModId(), playerUuid, activeSecret))
+                    .append("`, changed_from=`").append(inline(ctx.mainHandChangedFrom(), playerUuid, activeSecret))
                     .append("`, nearby_count=").append(ctx.nearbyCount())
-                    .append(", query_kind=`").append(inline(ctx.queryKind(), playerUuid))
-                    .append("`, resolved_subject_id=`").append(inline(ctx.resolvedSubjectId(), playerUuid))
+                    .append(", query_kind=`").append(inline(ctx.queryKind(), playerUuid, activeSecret))
+                    .append("`, resolved_subject_id=`").append(inline(ctx.resolvedSubjectId(), playerUuid, activeSecret))
                     .append("`\n");
             if (!t.guardNotes().isEmpty()) {
                 sb.append("- guard_notes: ");
@@ -579,24 +622,24 @@ public final class TurnTraceRecorder implements TurnTracePort {
                     if (n > 0) {
                         sb.append(", ");
                     }
-                    sb.append('`').append(inline(t.guardNotes().get(n), playerUuid)).append('`');
+                    sb.append('`').append(inline(t.guardNotes().get(n), playerUuid, activeSecret)).append('`');
                 }
                 sb.append('\n');
             }
             if (!t.errorCode().isEmpty()) {
-                sb.append("- error: `").append(inline(t.errorCode(), playerUuid)).append("`");
+                sb.append("- error: `").append(inline(t.errorCode(), playerUuid, activeSecret)).append("`");
                 if (!t.errorMessage().isEmpty()) {
-                    sb.append(" — ").append(inline(t.errorMessage(), playerUuid));
+                    sb.append(" — ").append(inline(t.errorMessage(), playerUuid, activeSecret));
                 }
                 sb.append('\n');
             }
             sb.append("\n### Player Message\n");
-            appendFenced(sb, scrubExport(t.playerMessage(), playerUuid));
+            appendFenced(sb, scrubExport(t.playerMessage(), playerUuid, activeSecret));
 
             for (RoundTrace r : t.rounds()) {
                 sb.append("\n### Round ").append(r.round()).append('\n');
                 sb.append("- final_round: ").append(r.finalRound())
-                        .append(", finish_reason: `").append(inline(r.finishReason(), playerUuid))
+                        .append(", finish_reason: `").append(inline(r.finishReason(), playerUuid, activeSecret))
                         .append("`, native_tool_calls: ").append(r.nativeToolCalls())
                         .append(", latency_ms: ").append(r.latencyMs()).append('\n');
                 if (r.usage() != null) {
@@ -610,20 +653,20 @@ public final class TurnTraceRecorder implements TurnTracePort {
                 }
                 if (!r.rawModelContent().isEmpty()) {
                     sb.append("\nRaw model content:\n");
-                    appendFenced(sb, scrubExport(r.rawModelContent(), playerUuid));
+                    appendFenced(sb, scrubExport(r.rawModelContent(), playerUuid, activeSecret));
                 }
                 for (ToolCallTrace tc : r.toolCalls()) {
-                    sb.append("\n- tool `").append(inline(tc.toolName(), playerUuid))
-                            .append("` status=`").append(inline(tc.statusCode(), playerUuid))
+                    sb.append("\n- tool `").append(inline(tc.toolName(), playerUuid, activeSecret))
+                            .append("` status=`").append(inline(tc.statusCode(), playerUuid, activeSecret))
                             .append("` external=").append(tc.externalCall())
-                            .append(" args=").append(inline(tc.arguments().toString(), playerUuid)).append('\n');
+                            .append(" args=").append(inline(tc.arguments().toString(), playerUuid, activeSecret)).append('\n');
                     if (!tc.content().isEmpty()) {
-                        appendFenced(sb, scrubExport(tc.content(), playerUuid));
+                        appendFenced(sb, scrubExport(tc.content(), playerUuid, activeSecret));
                     }
                 }
                 for (ExternalDocTrace doc : r.externalDocs()) {
-                    sb.append("- external_doc: title=`").append(inline(doc.title(), playerUuid))
-                            .append("`, url=`").append(inline(doc.url(), playerUuid))
+                    sb.append("- external_doc: title=`").append(inline(doc.title(), playerUuid, activeSecret))
+                            .append("`, url=`").append(inline(doc.url(), playerUuid, activeSecret))
                             .append("`, version_mismatch=").append(doc.versionMismatch())
                             .append(", excerpt_len=").append(doc.excerptLen()).append('\n');
                 }
@@ -631,40 +674,62 @@ public final class TurnTraceRecorder implements TurnTracePort {
 
             if (!t.finalReply().isEmpty()) {
                 sb.append("\n### Final Reply\n");
-                appendFenced(sb, scrubExport(t.finalReply(), playerUuid));
+                appendFenced(sb, scrubExport(t.finalReply(), playerUuid, activeSecret));
             }
         }
         return sb.toString();
     }
 
+    private static CapturedContextSummary redactContext(
+            CapturedContextSummary ctx, String playerUuid, String activeSecret) {
+        if (ctx == null || ctx == CapturedContextSummary.EMPTY) {
+            return CapturedContextSummary.EMPTY;
+        }
+        return new CapturedContextSummary(
+                redactAndBound(ctx.dimension(), 120, playerUuid, activeSecret),
+                redactAndBound(ctx.biome(), 120, playerUuid, activeSecret),
+                redactAndBound(ctx.mainHandItemId(), 160, playerUuid, activeSecret),
+                redactAndBound(ctx.mainHandModId(), 80, playerUuid, activeSecret),
+                redactAndBound(ctx.mainHandChangedFrom(), 160, playerUuid, activeSecret),
+                ctx.nearbyCount(),
+                redactAndBound(ctx.queryKind(), 64, playerUuid, activeSecret),
+                redactAndBound(ctx.resolvedSubjectId(), 160, playerUuid, activeSecret));
+    }
+
     private static ToolCallTrace toToolCallTrace(
-            String toolName, Map<String, String> args, PlanningToolResult result, String playerUuid) {
+            String toolName,
+            Map<String, String> args,
+            PlanningToolResult result,
+            String playerUuid,
+            String activeSecret) {
         Map<String, String> safeArgs = new TreeMap<>();
         if (args != null) {
             for (Map.Entry<String, String> entry : args.entrySet()) {
                 if (entry.getKey() != null && !entry.getKey().isBlank()) {
                     safeArgs.put(
-                            redactAndBound(entry.getKey(), 64, playerUuid),
-                            redactAndBound(entry.getValue(), 320, playerUuid));
+                            redactAndBound(entry.getKey(), 64, playerUuid, activeSecret),
+                            redactAndBound(entry.getValue(), 320, playerUuid, activeSecret));
                 }
             }
         }
         if (result == null) {
-            return new ToolCallTrace(toolName, safeArgs, "SKIPPED", false, "");
+            return new ToolCallTrace(
+                    redactAndBound(toolName, 64, playerUuid, activeSecret), safeArgs, "SKIPPED", false, "");
         }
         return new ToolCallTrace(
-                redactAndBound(toolName.isEmpty() ? result.toolName() : toolName, 64, playerUuid),
+                redactAndBound(toolName.isEmpty() ? result.toolName() : toolName, 64, playerUuid, activeSecret),
                 safeArgs,
-                redactAndBound(result.statusCode(), 64, playerUuid),
+                redactAndBound(result.statusCode(), 64, playerUuid, activeSecret),
                 result.externalCall(),
-                redactAndBound(result.effectiveContent(), MAX_TOOL_CONTENT_CHARS, playerUuid));
+                redactAndBound(result.effectiveContent(), MAX_TOOL_CONTENT_CHARS, playerUuid, activeSecret));
     }
 
     private static void collectDocs(
             List<ExternalDocumentEvidence> docs,
             List<ExternalDocTrace> out,
             Set<String> seenIds,
-            String playerUuid) {
+            String playerUuid,
+            String activeSecret) {
         if (docs == null || docs.isEmpty()) {
             return;
         }
@@ -676,20 +741,26 @@ public final class TurnTraceRecorder implements TurnTracePort {
                 continue;
             }
             out.add(new ExternalDocTrace(
-                    redactAndBound(doc.title(), 160, playerUuid),
-                    redactAndBound(SecretRedactor.sanitizeUrlForLog(doc.sourceUrl()), MAX_SHORT_FIELD_CHARS, playerUuid),
+                    redactAndBound(doc.title(), 160, playerUuid, activeSecret),
+                    redactAndBound(
+                            SecretRedactor.sanitizeUrlForLog(doc.sourceUrl(), playerUuid, activeSecret),
+                            MAX_SHORT_FIELD_CHARS,
+                            playerUuid,
+                            activeSecret),
                     doc.versionMismatchPossible(),
                     doc.excerpt().length()));
         }
     }
 
     private static String redactAndBound(String raw, int maxChars, String playerUuid) {
+        return redactAndBound(raw, maxChars, playerUuid, null);
+    }
+
+    private static String redactAndBound(String raw, int maxChars, String playerUuid, String activeSecret) {
         if (raw == null || raw.isEmpty() || maxChars <= 0) {
             return "";
         }
-        String redacted = (playerUuid != null && !playerUuid.isBlank())
-                ? SecretRedactor.redact(raw, playerUuid)
-                : SecretRedactor.redact(raw);
+        String redacted = redactWithSecrets(raw, playerUuid, activeSecret);
         if (redacted.length() <= maxChars) {
             return redacted;
         }
@@ -697,18 +768,23 @@ public final class TurnTraceRecorder implements TurnTracePort {
         return redacted.substring(0, end);
     }
 
-    private static String scrubExport(String raw, String playerUuid) {
+    private static String scrubExport(String raw, String playerUuid, String activeSecret) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        String redacted = (playerUuid != null && !playerUuid.isBlank())
-                ? SecretRedactor.redact(raw, playerUuid)
-                : SecretRedactor.redact(raw);
-        return UUID_PATTERN.matcher(redacted).replaceAll("[UUID]");
+        return UUID_PATTERN.matcher(redactWithSecrets(raw, playerUuid, activeSecret)).replaceAll("[UUID]");
     }
 
-    private static String inline(String raw, String playerUuid) {
-        return scrubExport(raw, playerUuid).replace('\r', ' ').replace('\n', ' ').replace('`', '\'');
+    private static String redactWithSecrets(String raw, String playerUuid, String activeSecret) {
+        boolean hasUuid = playerUuid != null && !playerUuid.isBlank();
+        boolean hasSecret = activeSecret != null && !activeSecret.isBlank();
+        return (hasUuid || hasSecret)
+                ? SecretRedactor.redact(raw, playerUuid, activeSecret)
+                : SecretRedactor.redact(raw);
+    }
+
+    private static String inline(String raw, String playerUuid, String activeSecret) {
+        return scrubExport(raw, playerUuid, activeSecret).replace('\r', ' ').replace('\n', ' ').replace('`', '\'');
     }
 
     private static void appendFenced(StringBuilder sb, String text) {

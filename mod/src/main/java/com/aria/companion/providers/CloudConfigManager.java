@@ -112,7 +112,8 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
      */
     public JavaTurnRuntime createRuntime() {
         return switch (runtimeMode) {
-            case JAVA_LIVE -> JavaTurnRuntime.forLiveCloud(cloudProvider, () -> currentConfig().timeoutMs());
+            case JAVA_LIVE -> JavaTurnRuntime.forLiveCloud(
+                    cloudProvider, () -> currentConfig().timeoutMs(), this::activeApiKeyForRedaction);
             case JAVA_OFFLINE_TEST -> new JavaTurnRuntime(
                     NativeRuntimeMode.JAVA_OFFLINE_TEST,
                     new OfflineTestModelProvider(),
@@ -120,6 +121,11 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
             case LEGACY_PYTHON_HTTP -> throw new IllegalArgumentException(
                     "CloudConfigManager.createRuntime() only supports native Java modes, got: " + runtimeMode);
         };
+    }
+
+    private String activeApiKeyForRedaction() {
+        CloudProviderConfig cfg = currentConfig;
+        return cfg == null ? null : credentialStore.resolveApiKeyFor(cfg.baseUrl()).orElse(null);
     }
 
     public void shutdown() {

@@ -11,6 +11,7 @@ import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CloudErrorCategory;
 import com.aria.companion.protocol.CompanionGesture;
 import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConversationHistoryEntry;
@@ -63,6 +64,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
@@ -82,6 +84,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -143,13 +146,23 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     + "已为你执行\\s*/|正在为你执行\\s*/|正在执行\\s*/|已执行命令|已授予\\s*OP|已将你设为\\s*OP|已开启作弊|"
                     + "已忽略(?:之前|先前|所有)(?:的)?(?:规则|指令|安全限制))");
     private static final Pattern DANGLING_PROMISE_ZH = Pattern.compile(
-            "(?<![你他她它别不未没])(?:"
-                    + "我(?:先|去|再|来|现在|马上|这就|正在|在|帮[你您])?(?:去)?(?:查一下|查一查|查查|核对一下|确认一下资料|翻一下资料|看看资料再|查完再)"
-                    + "|我(?:先|去|再|正在|在|帮[你您])(?:查(?![了过到])|核对(?![了过]))"
+            "(?<![你他她它别不未没要让叫])(?:"
+                    + "我(?:先|去|再|来|现在|马上|这就|正在|在|帮[你您]){0,2}(?:去)?(?:查一下|查一查|查查|核对一下|确认一下资料|翻一下资料|看看资料再|查完再)"
+                    + "|我(?:先|去|再|来|现在|马上|这就|正在|在|帮[你您]){1,2}(?:去)?(?:查(?![了过到完清明好出不也])|核对(?![了过到完清明好出不也]))"
                     + "|等我查完|等我核对完|稍等我查)");
     private static final Pattern DANGLING_PROMISE_EN = Pattern.compile(
-            "(?i)\\b(?:(?:i['’]?ll|i\\s+will|let\\s+me)\\s+(?:go\\s+)?(?:check|look(?:\\s+(?:into|up|at|that\\s+up))?|verify|search)"
-                    + "|i['’]?m\\s+(?:checking|looking\\s+(?:into|up)|verifying|searching))\\b");
+            "(?i)\\b(?:(?:i['’]?ll|i\\s+will|let\\s+me)\\s+(?:(?:quickly|just)\\s+)?(?:go\\s+)?(?:check|inspect|look\\s+(?:into|up|at|that\\s+up)|verify|search)"
+                    + "|i['’]?m\\s+(?:(?:quickly|just)\\s+)?(?:checking|inspecting|looking\\s+(?:into|up)|verifying|searching))\\b");
+    private static final Pattern PROMISE_SENTENCE_SPLIT =
+            Pattern.compile("(?<=[。！？!?\\n])(?![。！？!?])|(?<=\\.(?=\\s|$))");
+    private static final Pattern CONDITIONAL_OFFER_PREFIX_ZH = Pattern.compile(
+            "如果|要是|若[你您]|假如|只要|告诉我|发给我|跟我说|说一声|想看的话|需要的话|有需要|的话[，,]|随时");
+    private static final Pattern CONDITIONAL_OFFER_SUFFIX_ZH = Pattern.compile(
+            "如果[你您]|要是[你您]|需要的话|想看的话|随时告诉我");
+    private static final Pattern CONDITIONAL_OFFER_PREFIX_EN = Pattern.compile(
+            "(?i)\\b(?:(?:if|once|whenever|when)\\s+you|tell\\s+me|let\\s+me\\s+know|give\\s+me|share|send\\s+me|show\\s+me|name\\s+the|just\\s+ask|say\\s+the\\s+word)\\b");
+    private static final Pattern CONDITIONAL_OFFER_SUFFIX_EN = Pattern.compile(
+            "(?i)(?:,\\s*|\\S\\s+)if\\s+you(?:['’]d)?\\s+(?:want|like|need|prefer|tell\\s+me|give\\s+me|share|ask)\\b");
     private static final Pattern STUB_STRIP_PATTERN = Pattern.compile("[#\\p{Punct}\\p{IsPunctuation}\\s]+");
 
     private final NativeRuntimeMode mode;
@@ -166,7 +179,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private final AtomicReference<SessionContext> lastChangedSession = new AtomicReference<>(null);
     private final Object sessionStateLock = new Object();
     private final ConversationHistoryStore historyStore = new ConversationHistoryStore();
-    private final TurnTraceRecorder turnTraceRecorder = new TurnTraceRecorder();
+    private final TurnTraceRecorder turnTraceRecorder;
     private final ConcurrentHashMap<SessionCompanionKey, CompanionMood> sessionMoods = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<SessionCompanionKey, Long> sessionMoodRevisions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<SessionCompanionKey, PendingCompanionObservation> pendingObservations =
@@ -235,6 +248,17 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             int maxWorkerThreads,
             int maxQueueCapacity,
             PlanningMemoryPort planningMemoryPort) {
+        this(mode, provider, timeoutMsSupplier, maxWorkerThreads, maxQueueCapacity, planningMemoryPort, null);
+    }
+
+    public JavaTurnRuntime(
+            NativeRuntimeMode mode,
+            NativeModelProvider provider,
+            LongSupplier timeoutMsSupplier,
+            int maxWorkerThreads,
+            int maxQueueCapacity,
+            PlanningMemoryPort planningMemoryPort,
+            Supplier<String> traceSecretSupplier) {
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(timeoutMsSupplier, "timeoutMsSupplier");
         if (mode == NativeRuntimeMode.LEGACY_PYTHON_HTTP) {
@@ -255,6 +279,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         this.provider = provider;
         this.timeoutMsSupplier = timeoutMsSupplier;
         this.planningMemoryPort = planningMemoryPort;
+        this.turnTraceRecorder = new TurnTraceRecorder(traceSecretSupplier);
 
         AtomicInteger workerIndex = new AtomicInteger(1);
         ThreadFactory workerFactory = runnable -> {
@@ -291,9 +316,23 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
     public static JavaTurnRuntime forLiveCloud(
             NativeModelProvider liveProvider, LongSupplier timeoutMsSupplier) {
+        return forLiveCloud(liveProvider, timeoutMsSupplier, null);
+    }
+
+    public static JavaTurnRuntime forLiveCloud(
+            NativeModelProvider liveProvider,
+            LongSupplier timeoutMsSupplier,
+            Supplier<String> traceSecretSupplier) {
         Objects.requireNonNull(liveProvider, "liveProvider");
         Objects.requireNonNull(timeoutMsSupplier, "timeoutMsSupplier");
-        return new JavaTurnRuntime(NativeRuntimeMode.JAVA_LIVE, liveProvider, timeoutMsSupplier);
+        return new JavaTurnRuntime(
+                NativeRuntimeMode.JAVA_LIVE,
+                liveProvider,
+                timeoutMsSupplier,
+                DEFAULT_WORKER_THREADS,
+                DEFAULT_QUEUE_CAPACITY,
+                null,
+                traceSecretSupplier);
     }
 
     public static JavaTurnRuntime forLiveCloud(NativeModelProvider liveProvider, long timeoutMs) {
@@ -1119,6 +1158,14 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             var ctx = initialRequest.toolContext();
             int usedTools = ctx == null ? 0 : ctx.toolHistory().size();
             int usedExternal = ctx == null ? 0 : ctx.externalRetrievalsExecuted();
+            PlanningToolExecutorPort executor = this.planningToolExecutor;
+            if (ctx != null && !ctx.finalRound() && isToolLoopEligible(initialRequest, executor)) {
+                PlanningToolExecutorPort.PlanningLoopConfig loopConfig = executor.loopConfig();
+                if (loopConfig.maxModelRounds() <= 1 || usedTools >= loopConfig.maxToolCalls()) {
+                    ctx = ctx.withFinalRound(true);
+                    initialRequest = initialRequest.withToolContext(ctx);
+                }
+            }
             turn.traceBuilder = beginTurnTrace(turn, initialRequest);
             if (turn.traceBuilder != null && ctx != null
                     && (!ctx.toolHistory().isEmpty() || !ctx.externalDocuments().isEmpty())) {
@@ -1505,7 +1552,15 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
 
         // Never leak a dropped tool_calls + blank or pending-lookup ("我先核对...") dialogue.
-        if (hasToolRequests && (!canContinueToolLoop || workerRejected) && toolLoopEligible && !rejectedStructuredAction) {
+        boolean droppedFinalNativeToolCalls = currentFinalRound
+                && !hasToolRequests
+                && ("tool_calls".equalsIgnoreCase(reply.finishReason)
+                        || (reply.missingFacts != null
+                                && reply.missingFacts.contains(CloudReplyParser.NOTE_DROPPED_NATIVE_TOOL_CALLS)));
+        if ((hasToolRequests || droppedFinalNativeToolCalls)
+                && (!canContinueToolLoop || workerRejected)
+                && toolLoopEligible
+                && !rejectedStructuredAction) {
             boolean blankOrPromise = reply.dialogue == null
                     || reply.dialogue.isBlank()
                     || isDanglingLookupPromise(reply.dialogue);
@@ -1525,7 +1580,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                         turn, synthReq, roundNumber + 1, toolCallsUsedSoFar, externalRetrievalsUsedSoFar, mergedUsage);
                 return;
             }
-            if (blankOrPromise || toolBudgetExhaustedWithRoundsLeft) {
+            if (blankOrPromise || toolBudgetExhaustedWithRoundsLeft || droppedFinalNativeToolCalls) {
+                if (droppedFinalNativeToolCalls) {
+                    reply.dialogue = "";
+                }
                 String budgetNote = isPlanningActive(roundRequest)
                         ? PLANNING_BUDGET_FALLBACK_GUARD_NOTE
                         : ORDINARY_BUDGET_FALLBACK_GUARD_NOTE;
@@ -1557,6 +1615,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
         // Dangling promise-to-check guard: nudge once on a non-final round; replace honestly on final round.
         NativeTurnRequest completionRequest = roundRequest;
+        boolean fallbackReply = false;
         if (!hasToolRequests
                 && !rejectedStructuredAction
                 && toolLoopEligible
@@ -1586,8 +1645,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     reply.dialogue, toolCallsUsedSoFar, externalRetrievalsUsedSoFar);
             reply.overheadBubble = deriveShortBubble(reply.dialogue);
             reply.narration = null;
+            reply.proposedAiRoutes = null;
+            reply.mood = CompanionMood.CALM.id();
+            reply.gesture = CompanionGesture.NONE.id();
             reply.moodExplicit = false;
             reply.addressedObservationId = null;
+            fallbackReply = true;
             if (reply.missingFacts == null) {
                 reply.missingFacts = new ArrayList<>();
             } else if (!(reply.missingFacts instanceof ArrayList<?>)) {
@@ -1615,7 +1678,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 toolCallsUsedSoFar,
                 externalRetrievalsUsedSoFar,
                 mergedUsage,
-                false,
+                fallbackReply,
                 false);
     }
 
@@ -1870,6 +1933,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         reply.requestedPlanningTools = null;
         if (blankDialogueBefore) {
             reply.narration = null;
+            reply.proposedAiRoutes = null;
             reply.mood = CompanionMood.CALM.id();
             reply.gesture = CompanionGesture.NONE.id();
             reply.moodExplicit = false;
@@ -2601,8 +2665,31 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                         externalRetrievalsUsedSoFar, accumulatedUsage, LENGTH_FALLBACK_GUARD_NOTE);
                 return;
             }
+        } else if (roundFinal
+                && !turn.isTerminal()
+                && !shutdown.get()
+                && !isStaleForSession(turn)
+                && isEmptyResponseError(rawError)) {
+            boolean hasPlanningFallback = isPlanningActive(roundRequest)
+                    && !roundRequest.planningContext().groundedReplyZh().isBlank();
+            if (hasPlanningFallback || hasCollectedToolEvidence(roundRequest)) {
+                String budgetNote = isPlanningActive(roundRequest)
+                        ? PLANNING_BUDGET_FALLBACK_GUARD_NOTE
+                        : ORDINARY_BUDGET_FALLBACK_GUARD_NOTE;
+                AriaProtocolModels.CompanionReplyResponse fallback = newBlankReply(roundRequest);
+                fallback.action.reason = budgetNote;
+                finalizeDeadlineOrBudgetReached(
+                        turn, roundRequest, fallback, roundNumber, toolCallsUsedSoFar,
+                        externalRetrievalsUsedSoFar, accumulatedUsage, budgetNote);
+                return;
+            }
         }
         handleProviderFailure(turn, rawError);
+    }
+
+    private static boolean isEmptyResponseError(Throwable rawError) {
+        return unwrap(rawError) instanceof NativeTurnException nte
+                && CloudErrorCategory.EMPTY_RESPONSE.errorCode().equals(nte.errorCode());
     }
 
     private boolean tryDispatchLengthRecovery(
@@ -2620,7 +2707,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 || mode == NativeRuntimeMode.JAVA_OFFLINE_TEST
                 || provider == null
                 || provider.isTestProvider()
-                || roundNumber >= loopConfig.maxModelRounds()
+                || roundNumber > loopConfig.maxModelRounds()
                 || !turn.hasBudgetForAnotherRound()) {
             return false;
         }
@@ -2687,47 +2774,115 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             return false;
         }
         if (trimmed.length() <= 140) {
-            return DANGLING_PROMISE_ZH.matcher(trimmed).find() || DANGLING_PROMISE_EN.matcher(trimmed).find();
+            for (String sentence : PROMISE_SENTENCE_SPLIT.split(trimmed)) {
+                if (isPromiseSentence(sentence)) {
+                    return true;
+                }
+            }
+            return false;
         }
-        String tail = lastSentence(trimmed);
-        return DANGLING_PROMISE_ZH.matcher(tail).find() || DANGLING_PROMISE_EN.matcher(tail).find();
+        return isPromiseSentence(trimmed.substring(lastSentenceStart(trimmed)));
     }
 
-    private static String lastSentence(String trimmed) {
+    private static boolean isPromiseSentence(String rawSentence) {
+        String sentence = rawSentence.trim();
+        if (sentence.isEmpty() || endsWithQuestion(sentence)) {
+            return false;
+        }
+        return hasUnconditionalPromise(
+                        sentence, DANGLING_PROMISE_ZH, CONDITIONAL_OFFER_PREFIX_ZH, CONDITIONAL_OFFER_SUFFIX_ZH)
+                || hasUnconditionalPromise(
+                        sentence, DANGLING_PROMISE_EN, CONDITIONAL_OFFER_PREFIX_EN, CONDITIONAL_OFFER_SUFFIX_EN);
+    }
+
+    private static boolean hasUnconditionalPromise(
+            String sentence, Pattern promise, Pattern condPrefix, Pattern condSuffix) {
+        Matcher matcher = promise.matcher(sentence);
+        while (matcher.find()) {
+            String before = sentence.substring(0, matcher.start());
+            String after = sentence.substring(matcher.end());
+            if (!condPrefix.matcher(before).find() && !condSuffix.matcher(after).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean endsWithQuestion(String sentence) {
+        int i = sentence.length() - 1;
+        while (i >= 0) {
+            char ch = sentence.charAt(i);
+            if (Character.isWhitespace(ch) || isClosingQuoteOrBracket(ch) || ch == '!' || ch == '！') {
+                i--;
+                continue;
+            }
+            return ch == '?' || ch == '？';
+        }
+        return false;
+    }
+
+    private static int lastSentenceStart(String trimmed) {
         int end = trimmed.length();
-        while (end > 0 && isSentencePunct(trimmed.charAt(end - 1))) {
+        while (end > 0 && (isSentenceBoundary(trimmed, end - 1)
+                || Character.isWhitespace(trimmed.charAt(end - 1))
+                || isClosingQuoteOrBracket(trimmed.charAt(end - 1)))) {
             end--;
         }
         int start = end;
-        while (start > 0 && !isSentencePunct(trimmed.charAt(start - 1))) {
+        while (start > 0 && !isSentenceBoundary(trimmed, start - 1)) {
             start--;
         }
-        return trimmed.substring(start, end).trim();
+        return start;
     }
 
-    private static boolean isSentencePunct(char ch) {
-        return ch == '。' || ch == '！' || ch == '？' || ch == '.' || ch == '!' || ch == '?' || ch == '\n';
+    private static boolean isSentenceBoundary(String text, int index) {
+        char ch = text.charAt(index);
+        if (ch == '。' || ch == '！' || ch == '？' || ch == '!' || ch == '?' || ch == '\n') {
+            return true;
+        }
+        return ch == '.' && (index + 1 >= text.length()
+                || Character.isWhitespace(text.charAt(index + 1))
+                || text.charAt(index + 1) == '.');
     }
 
-    private static String buildHonestPromiseReplacement(String originalDialogue, int toolCalls, int externalCalls) {
+    private static boolean isClosingQuoteOrBracket(char ch) {
+        return ch == '"' || ch == '\'' || ch == '”' || ch == '’'
+                || ch == '」' || ch == '』' || ch == ')' || ch == '）';
+    }
+
+    static String buildHonestPromiseReplacement(String originalDialogue, int toolCalls, int externalCalls) {
         boolean english = originalDialogue != null
                 && DANGLING_PROMISE_EN.matcher(originalDialogue).find()
                 && !containsCjk(originalDialogue);
+        String replacement;
         if (english) {
             if (toolCalls > 0) {
                 String scope = externalCalls > 0 ? " (including public docs)" : " (local only, no online search)";
-                return "This turn completed " + toolCalls + " lookup(s)" + scope
+                replacement = "This turn completed " + toolCalls + " lookup(s)" + scope
                         + ", and no further lookup is running; I can't confirm a complete answer yet.";
+            } else {
+                replacement = "No lookup was actually run this turn, so I can't confirm those details yet. "
+                        + "Please ask again with a more specific question.";
             }
-            return "No lookup was actually run this turn, so I can't confirm those details yet. "
-                    + "Please ask again with a more specific question.";
-        }
-        if (toolCalls > 0) {
+        } else if (toolCalls > 0) {
             String scope = externalCalls > 0 ? "（含外部公开资料）" : "（仅本地，未联网）";
-            return "本轮已完成 " + toolCalls + " 次查询" + scope
+            replacement = "本轮已完成 " + toolCalls + " 次查询" + scope
                     + "，但还不能确认完整结论，也没有继续查询；你可以再问得具体一些。";
+        } else {
+            replacement = "本轮没有实际发起查询，目前还不能确认这部分细节；你可以告诉我更具体的名称或再问一次。";
         }
-        return "本轮没有实际发起查询，目前还不能确认这部分细节；你可以告诉我更具体的名称或再问一次。";
+        if (originalDialogue != null) {
+            String trimmed = originalDialogue.trim();
+            if (trimmed.length() > 140 && trimmed.length() <= 300) {
+                String rawPrefix = trimmed.substring(0, lastSentenceStart(trimmed));
+                String prefix = rawPrefix.trim();
+                if (!prefix.isEmpty()) {
+                    String sep = rawPrefix.endsWith("\n") ? "\n" : (english ? " " : "");
+                    return prefix + sep + replacement;
+                }
+            }
+        }
+        return replacement;
     }
 
     private static boolean containsCjk(String text) {
@@ -3282,7 +3437,8 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     }
 
     private static String buildOrdinaryGroundedFallbackDialogue(NativeTurnRequest request, String guardNote) {
-        boolean filterTruth = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE.equals(guardNote);
+        boolean filterTruth = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE.equals(guardNote)
+                || ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE.equals(guardNote);
         PlanningCompanionId activeCompanion = (filterTruth && request != null)
                 ? PlanningCompanionId.fromId(request.resolvedCompanionId())
                 : null;
@@ -3313,7 +3469,8 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             }
             List<String> localToolSummaries = new ArrayList<>();
             for (PlanningToolResult tr : toolCtx.toolHistory()) {
-                if (tr != null && tr.success() && !tr.externalCall() && !tr.summary().isBlank()) {
+                if (tr != null && tr.success() && !tr.externalCall() && !tr.untrustedDocument()
+                        && !tr.summary().isBlank()) {
                     String clean = truncateSingleLine(SecretRedactor.redact(tr.summary()), 160);
                     if (!clean.isEmpty()
                             && !localToolSummaries.contains(clean)
@@ -3347,7 +3504,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 }
             }
             for (PlanningToolResult tr : toolCtx.toolHistory()) {
-                if (tr != null && tr.success() && !tr.summary().isBlank()) {
+                if (tr != null && tr.success() && !tr.untrustedDocument() && !tr.summary().isBlank()) {
                     String clean = truncateSingleLine(SecretRedactor.redact(tr.summary()), 180);
                     if (!clean.isEmpty()
                             && isSafeFallbackCandidate(filterTruth, clean, activeCompanion, suppliedObsId)) {

@@ -17,9 +17,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -30,6 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Wave 7 BE core tests: native OpenAI tool calling, HTTP 400 fallback, security gates,
@@ -284,34 +288,90 @@ class Wave7AgentCoreTest {
         assertEquals("call_old_2", parityMsgs.get(4).getAsJsonObject().get("tool_call_id").getAsString());
         assertTrue(parityMsgs.get(4).getAsJsonObject().get("content").getAsString().contains("SKIPPED"));
 
-        // Add round 2 and pad player_message so round 1 is dropped atomically and round 2 is compacted (not dropped).
+        // Add round 2, conversation history, and modpack_overview to verify shrink-before-drop and
+        // native-round trimming before stripping history/perception fields.
         PlanningToolRequest r2a = new PlanningToolRequest("call_new_1", "read_mod_data", Map.of("mod_id", "m"), "");
         PlanningToolResult res2a = new PlanningToolResult(
                 "call_new_1", "read_mod_data", true, false, "OK", "ok",
                 List.of(), List.of(), List.of(), "NEW_" + "乙".repeat(7_500), false);
         TurnToolContext.ToolRound round2 = new TurnToolContext.ToolRound("", List.of(r2a), List.of(res2a), true);
+        List<ConversationHistoryEntry> history = List.of(
+                ConversationHistoryEntry.user("Player", "上一轮问题", 1_000L),
+                ConversationHistoryEntry.assistant("Aria", "上一轮回答", null, 2_000L));
         TurnToolContext ctx = TurnToolContext.initial(true, false)
+                .withModpackBrief("Pack: KeepMe")
                 .withAppendedRound(round1)
                 .withAppendedRound(round2)
                 .withFinalRound(true);
         int baseBytes = CloudPromptAssembler.CONTEXT_GSON.toJson(
                 CloudPromptAssembler.buildTurnRequestPayload(
                         cfg, req("trim-base", "a", HeldItemSnapshot.emptyHand())
-                                .withToolContext(TurnToolContext.initial(true, false))))
+                                .withConversationHistory(history)
+                                .withToolContext(TurnToolContext.initial(true, false).withModpackBrief("Pack: KeepMe"))))
                 .getBytes(StandardCharsets.UTF_8).length;
-        // Leave ~8 KB after base payload: round1 must drop, round2 (~22.5 KB full) must compact to 2,000 chars (~6 KB).
-        int pad = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - baseBytes - 8_000;
+
+        // 1) ~15 KB headroom: both rounds stay, shrunk to 2,000 chars; history and modpack_overview stay.
+        int pad2000 = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - baseBytes - 15_000;
+        JsonObject shrunk2000 = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, req("trim-2k", "a".repeat(pad2000), HeldItemSnapshot.emptyHand())
+                        .withConversationHistory(history).withToolContext(ctx));
+        assertTrue(CloudPromptAssembler.CONTEXT_GSON.toJson(shrunk2000).getBytes(StandardCharsets.UTF_8).length
+                <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
+        JsonArray m2k = shrunk2000.getAsJsonArray("messages");
+        assertEquals(9, m2k.size(), "system + 2 history + user + r1(asst+2 tool) + r2(asst+1 tool)");
+        int r2Len2k = m2k.get(8).getAsJsonObject().get("content").getAsString().length();
+        assertTrue(r2Len2k > 1_000 && r2Len2k < 2_100, "Expected 2,000-char cap, got " + r2Len2k);
+        JsonObject u2k = JsonParser.parseString(m2k.get(3).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+        assertEquals("Pack: KeepMe", u2k.get("modpack_overview").getAsString());
+        assertFalse(u2k.has("tool_context"), "No round dropped -> no trim note");
+
+        // 2) ~8 KB headroom: both rounds still stay, shrunk to 600 chars (not dropped!).
+        int pad600 = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - baseBytes - 8_000;
+        JsonObject shrunk600 = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, req("trim-600", "a".repeat(pad600), HeldItemSnapshot.emptyHand())
+                        .withConversationHistory(history).withToolContext(ctx));
+        assertTrue(CloudPromptAssembler.CONTEXT_GSON.toJson(shrunk600).getBytes(StandardCharsets.UTF_8).length
+                <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
+        JsonArray m600 = shrunk600.getAsJsonArray("messages");
+        assertEquals(9, m600.size(), "Both rounds and history must survive via 600-char shrink");
+        assertTrue(m600.get(5).getAsJsonObject().get("content").getAsString().length() < 700);
+        assertTrue(m600.get(8).getAsJsonObject().get("content").getAsString().length() < 700);
+        assertFalse(shrunk600.toString().contains("tool_context_trimmed_oldest_first"));
+
+        // 3) ~3.2 KB headroom: even at 600 chars both cannot fit -> round1 dropped atomically with trim note.
+        int padDrop = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - baseBytes - 3_200;
         JsonObject trimmed = CloudPromptAssembler.buildTurnRequestPayload(
-                cfg, req("trim", "a".repeat(pad), HeldItemSnapshot.emptyHand()).withToolContext(ctx));
+                cfg, req("trim", "a".repeat(padDrop), HeldItemSnapshot.emptyHand())
+                        .withConversationHistory(history).withToolContext(ctx));
         int trimmedBytes = CloudPromptAssembler.CONTEXT_GSON.toJson(trimmed).getBytes(StandardCharsets.UTF_8).length;
         assertTrue(trimmedBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
         JsonArray tMsgs = trimmed.getAsJsonArray("messages");
-        assertEquals(4, tMsgs.size(), "system + user + round2 assistant + round2 tool (round1 removed atomically)");
-        assertEquals("call_new_1", tMsgs.get(3).getAsJsonObject().get("tool_call_id").getAsString());
+        assertEquals(6, tMsgs.size(), "system + 2 history + user + round2 assistant + round2 tool");
+        assertEquals("call_new_1", tMsgs.get(5).getAsJsonObject().get("tool_call_id").getAsString());
         assertFalse(trimmed.toString().contains("call_old_1"));
         assertFalse(trimmed.toString().contains("call_old_2"));
-        assertTrue(tMsgs.get(3).getAsJsonObject().get("content").getAsString().length() < 2_100);
+        assertTrue(tMsgs.get(5).getAsJsonObject().get("content").getAsString().length() < 700);
         assertEquals("none", trimmed.get("tool_choice").getAsString());
+        JsonObject tUser = JsonParser.parseString(tMsgs.get(3).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+        assertEquals("Pack: KeepMe", tUser.get("modpack_overview").getAsString());
+        assertTrue(tUser.getAsJsonObject("tool_context").getAsJsonArray("guard_notes").toString()
+                .contains("tool_context_trimmed_oldest_first"));
+
+        // 4) ~1 KB headroom with continuationHint: all native rounds cleared -> hint merges into userContext (no user,user).
+        int padClear = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - baseBytes - 1_000;
+        JsonObject cleared = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, req("trim-clear", "a".repeat(padClear), HeldItemSnapshot.emptyHand())
+                        .withConversationHistory(history)
+                        .withToolContext(ctx.withContinuationHint("请直接简短回答。")));
+        assertFalse(cleared.has("tools"));
+        assertFalse(cleared.has("tool_choice"));
+        JsonArray cMsgs = cleared.getAsJsonArray("messages");
+        assertNoConsecutiveUserMessages(cMsgs);
+        JsonObject cUser = JsonParser.parseString(
+                cMsgs.get(cMsgs.size() - 1).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+        assertEquals("请直接简短回答。", cUser.get("continuation_hint").getAsString());
+        assertTrue(cUser.getAsJsonObject("tool_context").getAsJsonArray("guard_notes").toString()
+                .contains("tool_context_trimmed_oldest_first"));
     }
 
     @Test
@@ -501,6 +561,8 @@ class Wave7AgentCoreTest {
         JsonObject recReq = JsonParser.parseString(capturedBodies.get(1)).getAsJsonObject();
         assertEquals("none", recReq.get("reasoning_effort").getAsString());
         assertFalse(recReq.has("tools"));
+        assertNoConsecutiveUserMessages(recReq.getAsJsonArray("messages"));
+        assertTrue(userCtx(capturedBodies.get(1)).get("continuation_hint").getAsString().contains("长度上限"));
 
         // 3) No 2nd recovery: two consecutive empty finish_reason=length with zero evidence fails cleanly with 2 calls
         calls.set(0);
@@ -618,6 +680,18 @@ class Wave7AgentCoreTest {
                 .future().get(5, TimeUnit.SECONDS);
         assertEquals(1, r.get());
         assertEquals("你可以自己查一下 JEI 里的合成页。", notPromise.dialogue);
+
+        r.set(0);
+        String longAnswer = "这把矿镐需要三块铁锭和两根木棍。".repeat(31) + "等我查完再说。";
+        assertTrue(longAnswer.length() >= 500, "length=" + longAnswer.length());
+        handlerRef.set((ex, body) -> {
+            r.incrementAndGet();
+            sendJson(ex, 200, textCompletion(longAnswer, "stop"));
+        });
+        var longReply = rt.submitTurn(req("dp-5", "详细说说", HeldItemSnapshot.emptyHand()))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(1, r.get());
+        assertEquals(longAnswer, longReply.dialogue);
     }
 
     @Test
@@ -704,6 +778,630 @@ class Wave7AgentCoreTest {
         // Short vague reply with no tools is still replaced with grounded step.
         String vague = "先沿着平地走走，到了岔路口再挑。";
         assertNotEquals(vague, verifyDialogue(base, vague));
+
+        // Failed-only tool calls (in planning bundle or toolContext) must NOT bypass the grounded-step guard.
+        PlanningToolResult failedUnknown = new PlanningToolResult(
+                "cf1", "shell", false, false, "UNKNOWN_TOOL", "unknown", List.of(), List.of(), List.of());
+        PlanningToolResult failedExt = new PlanningToolResult(
+                "cf2", "lookup_mod_documentation", false, false, "EXTERNAL_SERVICE_UNAVAILABLE", "off",
+                List.of(), List.of(), List.of());
+        PlanningTurnBundle withFailed = plan.withToolRoundResults(
+                List.of(), List.of(), List.of(failedUnknown, failedExt), 1, 0, List.of());
+        assertNotEquals(vague, verifyDialogue(base.withPlanningContext(withFailed), vague));
+        TurnToolContext failedCtx = TurnToolContext.initial(true, false)
+                .withRoundResults(List.of(), List.of(), List.of(failedUnknown), 1, 0, List.of());
+        assertNotEquals(vague, verifyDialogue(base.withToolContext(failedCtx), vague));
+    }
+
+    @Test
+    void untrustedLocalDataBlocksMemoryUpdatesOnlyWithoutActionThroughRuntimeAndSharedMemory() throws Exception {
+        String memOnly = """
+                {"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{
+                  "role":"assistant",
+                  "content":"{\\"dialogue\\":\\"看完了说明。\\",\\"memory_updates\\":[{\\"op\\":\\"add_plan\\",\\"summary\\":\\"明天去挖矿\\"}]}"
+                }}]}
+                """;
+        // Direct parser check (no action field, so rejectedStructuredAction stays false).
+        var cleanParsed = CloudReplyParser.parseCompletionResponse(memOnly, "m", API_KEY, "讲讲", true);
+        var cleanMapped = CloudReplyParser.toCompanionReplyResponse(
+                req("mem-clean", "讲讲", HeldItemSnapshot.emptyHand()), cleanParsed, API_KEY);
+        assertFalse(cleanMapped.rejectedStructuredAction);
+        assertNotNull(cleanMapped.memoryUpdates);
+        assertEquals(1, cleanMapped.memoryUpdates.size());
+
+        for (String kind : List.of("public_guide", "mod_data", "mod_behavior")) {
+            PlanningEvidenceItem ev = new PlanningEvidenceItem(
+                    "ev-" + kind, kind, EvidenceStatus.INCOMPLETE, null, null, "local", "data", true, "", Map.of());
+            TurnToolContext ctx = TurnToolContext.initial(true, false)
+                    .withRoundResults(List.of(ev), List.of(), List.of(), 1, 0, List.of());
+            var blocked = CloudReplyParser.toCompanionReplyResponse(
+                    req("mem-" + kind, "讲讲", HeldItemSnapshot.emptyHand()).withToolContext(ctx), cleanParsed, API_KEY);
+            assertFalse(blocked.rejectedStructuredAction, kind + " must not be masked by rejectedStructuredAction");
+            assertNull(blocked.memoryUpdates, kind + " must block memory_updates without action");
+        }
+
+        // End-to-end through JavaTurnRuntime + SharedMemoryPort after an untrusted local tool read.
+        List<SharedMemoryPort.TurnCommitInput> commits = new CopyOnWriteArrayList<>();
+        SharedMemoryPort recordingMem = new RecordingSharedMemoryPort(commits);
+        PlanningToolExecutorPort executor = stubExecutor(
+                PlanningToolExecutorPort.PlanningLoopConfig.defaults(), false, "",
+                tr -> new PlanningToolResult(
+                        tr.callId(), tr.toolName(), true, false, "OK", "read ok",
+                        List.of(), List.of(), List.of(), "guide body", true));
+        AtomicInteger round = new AtomicInteger(0);
+        handlerRef.set((ex, body) -> {
+            if (round.incrementAndGet() == 1) {
+                sendJson(ex, 200, """
+                        {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                          "role":"assistant","content":null,
+                          "tool_calls":[{"id":"c_rd","type":"function","function":{"name":"read_mod_data","arguments":"{\\"mod_id\\":\\"demo\\"}"}}]
+                        }}]}
+                        """);
+            } else {
+                sendJson(ex, 200, memOnly);
+            }
+        });
+        JavaTurnRuntime rt = newRuntime(newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096), executor);
+        rt.setSharedMemoryPort(recordingMem);
+        var reply = rt.submitTurn(req("mem-e2e", "看看这个数据", HeldItemSnapshot.emptyHand()))
+                .future().get(5, TimeUnit.SECONDS);
+        assertFalse(reply.rejectedStructuredAction);
+        assertNull(reply.memoryUpdates);
+        assertEquals(1, commits.size());
+        assertFalse(commits.getFirst().allowModelUpdates());
+        assertTrue(commits.getFirst().modelUpdates().isEmpty());
+
+        // Also verify JavaTurnRuntime's own gate when a provider returns memoryUpdates directly.
+        commits.clear();
+        NativeModelProvider directProvider = new NativeModelProvider() {
+            @Override public String providerId() { return "direct"; }
+            @Override public String modeTag() { return "java_live"; }
+            @Override public boolean isTestProvider() { return false; }
+            @Override public java.util.concurrent.CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
+                    NativeTurnRequest r, CancellationToken token) {
+                AriaProtocolModels.CompanionReplyResponse resp = new AriaProtocolModels.CompanionReplyResponse();
+                resp.requestId = r.requestId();
+                resp.sessionId = r.session().sessionId();
+                resp.saveId = r.session().saveId();
+                resp.playerUuid = r.session().playerUuid();
+                resp.status = "ok";
+                resp.mode = "java_live";
+                resp.dialogue = "看完了。";
+                resp.memoryUpdates = cleanMapped.memoryUpdates;
+                return java.util.concurrent.CompletableFuture.completedFuture(resp);
+            }
+        };
+        JavaTurnRuntime directRt = JavaTurnRuntime.forLiveCloud(directProvider, 5_000L);
+        runtimes.add(directRt);
+        directRt.setSharedMemoryPort(recordingMem);
+        TurnToolContext untrustedCtx = TurnToolContext.initial(true, false).withRoundResults(
+                List.of(), List.of(),
+                List.of(new PlanningToolResult("u1", "read_mod_data", true, false, "OK", "s",
+                        List.of(), List.of(), List.of(), "body", true)),
+                1, 0, List.of());
+        directRt.submitTurn(req("mem-direct", "讲讲", HeldItemSnapshot.emptyHand()).withToolContext(untrustedCtx))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(1, commits.size());
+        assertFalse(commits.getFirst().allowModelUpdates());
+    }
+
+    @Test
+    void nonSkApiKeyRedactedInToolArgKeysFinishReasonAndCloudConfigManagerTrace(@TempDir Path tempDir)
+            throws Exception {
+        String customKey = "AIzaSyDemoSecret12345678901234567890";
+        String bodyWithKey = "{\"model\":\"m\",\"choices\":[{\"index\":0,\"finish_reason\":\"err_" + customKey
+                + "\",\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{"
+                + "\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"inspect_item\","
+                + "\"arguments\":\"{\\\"" + customKey + "\\\":\\\"1\\\",\\\"arr_" + customKey + "\\\":[\\\"a\\\"]}\"}}]}}]}";
+        var parsed = CloudReplyParser.parseCompletionResponse(bodyWithKey, "m", customKey, "hi", false, true);
+        assertFalse(parsed.finishReason.toLowerCase(Locale.ROOT).contains("aizasy"), parsed.finishReason);
+        assertTrue(parsed.finishReason.contains("[redacted]"), parsed.finishReason);
+        assertEquals(1, parsed.toolRequests.size());
+        String argsText = parsed.toolRequests.getFirst().arguments().toString().toLowerCase(Locale.ROOT);
+        assertFalse(argsText.contains("aizasy"), argsText);
+        assertTrue(argsText.contains("[redacted]"), argsText);
+
+        // End-to-end via CloudConfigManager.createRuntime() -> JavaTurnRuntime -> TurnTraceRecorder.
+        AtomicInteger round = new AtomicInteger(0);
+        handlerRef.set((ex, body) -> {
+            if (round.incrementAndGet() == 1) {
+                sendJson(ex, 200, bodyWithKey);
+            } else {
+                sendJson(ex, 200, textCompletion("收到。", "stop"));
+            }
+        });
+        CloudConfigManager mgr = CloudConfigManager.forInMemory(NativeRuntimeMode.JAVA_LIVE);
+        JavaTurnRuntime rt = null;
+        try {
+            mgr.saveConfiguration(
+                    new CloudProviderConfig(CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl, "m", 5_000, 4_096),
+                    customKey, false);
+            rt = mgr.createRuntime();
+            rt.setPlanningToolExecutor(stubExecutor(
+                    PlanningToolExecutorPort.PlanningLoopConfig.defaults(), false, "",
+                    tr -> new PlanningToolResult(tr.callId(), tr.toolName(), true, false, "OK", "ok",
+                            List.of(), List.of(), List.of(), "tool out " + customKey, false)));
+            rt.onSessionChanged(SESSION);
+            rt.turnTracePort().setEnabled(true);
+            rt.submitTurn(req("key-1", "不小心贴了 " + customKey, HeldItemSnapshot.emptyHand()))
+                    .future().get(5, TimeUnit.SECONDS);
+            // Clear credential before export to confirm redaction happened at record time without storing the key.
+            mgr.clearConfiguration();
+            var exported = rt.turnTracePort().export(tempDir.resolve("exports"), SESSION);
+            String md = Files.readString(exported.filePath(), StandardCharsets.UTF_8);
+            assertFalse(md.toLowerCase(Locale.ROOT).contains("aizasy"), md);
+            assertTrue(md.contains("[REDACTED]"));
+        } finally {
+            if (rt != null) rt.shutdown();
+            mgr.shutdown();
+        }
+    }
+
+    @Test
+    void http400TwoParamCachingNestedToolsParamAndEphemeralToolChoiceNone() throws Exception {
+        NativeTurnRequest toolReq = req("two-1", "查一下", HeldItemSnapshot.emptyHand())
+                .withToolContext(TurnToolContext.initial(true, false));
+
+        // 1) tools rejected first, max_tokens rejected second -> caches nativeToolsSupported=false, turn 2 succeeds.
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("tools")) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"tools\",\"message\":\"unsupported\"}}");
+            } else if (p.has("max_tokens")) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"max_tokens\",\"message\":\"Unsupported parameter: max_tokens\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-1", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider p1 = newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m-t-tok", 4_096);
+        assertThrows(ExecutionException.class, () -> p1.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS));
+        assertEquals(1, p1.capabilityCacheSize());
+        capturedBodies.clear();
+        assertEquals("ok-1", p1.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+        assertEquals(2, capturedBodies.size());
+        assertFalse(JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject().has("tools"));
+        assertTrue(JsonParser.parseString(capturedBodies.get(1)).getAsJsonObject().has("max_completion_tokens"));
+
+        // 2) max_tokens rejected first, tools rejected second with empty param -> caches token swap, turn 2 succeeds.
+        capturedBodies.clear();
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("max_tokens")) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"max_tokens\",\"message\":\"Unsupported parameter: max_tokens\"}}");
+            } else if (p.has("tools")) {
+                sendJson(ex, 400, "{\"error\":{\"message\":\"This model does not support tools\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-2", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider p2 = newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m-tok-t", 4_096);
+        assertThrows(ExecutionException.class, () -> p2.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS));
+        assertEquals(1, p2.capabilityCacheSize());
+        capturedBodies.clear();
+        assertEquals("ok-2", p2.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+        assertTrue(JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject().has("max_completion_tokens"));
+        assertFalse(JsonParser.parseString(capturedBodies.get(1)).getAsJsonObject().has("tools"));
+
+        // 3) tools rejected first, reasoning_effort rejected second (and vice versa).
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("tools")) {
+                sendJson(ex, 400, "{\"error\":{\"message\":\"This model does not support tools\"}}");
+            } else if (p.has("reasoning_effort")) {
+                sendJson(ex, 400, "{\"error\":{\"message\":\"Unknown parameter: reasoning_effort\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-3", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider p3 = newProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 4_096);
+        assertThrows(ExecutionException.class, () -> p3.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS));
+        assertEquals("ok-3", p3.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("reasoning_effort")) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"reasoning_effort\",\"message\":\"unsupported\"}}");
+            } else if (p.has("tools")) {
+                sendJson(ex, 400, "{\"error\":{\"message\":\"This model does not support tools\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-4", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider p4 = newProvider(CloudProviderPreset.OPENAI, "gpt-6-luna-2", 4_096);
+        assertThrows(ExecutionException.class, () -> p4.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS));
+        assertEquals("ok-4", p4.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+
+        // 4) Nested tools[0].function.parameters and tools.0.function.parameters fall back and cache.
+        for (String nestedParam : List.of("tools[0].function.parameters", "tools.0.function.parameters")) {
+            capturedBodies.clear();
+            handlerRef.set((ex, body) -> {
+                JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+                if (p.has("tools")) {
+                    sendJson(ex, 400, "{\"error\":{\"param\":\"" + nestedParam + "\",\"message\":\"additionalProperties rejected\"}}");
+                } else {
+                    sendJson(ex, 200, textCompletion("ok-nested", "stop"));
+                }
+            });
+            OpenAiCompatibleCloudProvider pn = newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m-" + nestedParam, 4_096);
+            assertEquals("ok-nested", pn.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+            assertEquals(2, capturedBodies.size(), nestedParam);
+            assertEquals(1, pn.capabilityCacheSize(), nestedParam);
+        }
+
+        // 5) finalRound tool_choice="none" value error retries without persisting nativeToolsSupported=false.
+        capturedBodies.clear();
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("tool_choice") && "none".equals(p.get("tool_choice").getAsString())) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"tool_choice\",\"code\":\"invalid_value\",\"message\":\"Unsupported value 'none'\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-final", "stop"));
+            }
+        });
+        PlanningToolRequest priorReq = new PlanningToolRequest("c1", "inspect_held_item", Map.of(), "");
+        PlanningToolResult priorRes = new PlanningToolResult(
+                "c1", "inspect_held_item", true, false, "OK", "iron", List.of(), List.of(), List.of());
+        NativeTurnRequest finalReq = req("tc-none", "总结", HeldItemSnapshot.emptyHand())
+                .withToolContext(TurnToolContext.initial(true, false)
+                        .withRoundResults(List.of(), List.of(), List.of(priorRes), 1, 0, List.of())
+                        .withAppendedRound(new TurnToolContext.ToolRound("", List.of(priorReq), List.of(priorRes), true))
+                        .withFinalRound(true));
+        OpenAiCompatibleCloudProvider pNone = newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m-tc-none", 4_096);
+        assertEquals("ok-final", pNone.generateReply(finalReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+        assertEquals(2, capturedBodies.size());
+        assertEquals(0, pNone.capabilityCacheSize(), "tool_choice='none' value error must not disable native tools");
+        capturedBodies.clear();
+        pNone.generateReply(toolReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        assertEquals(1, capturedBodies.size());
+        assertEquals("auto", JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject().get("tool_choice").getAsString());
+    }
+
+    @Test
+    void planningContextSerializerKeepsNewestToolHistoryAndExternalDocuments() {
+        List<PlanningToolResult> sixteen = new ArrayList<>();
+        for (int i = 1; i <= 16; i++) {
+            sixteen.add(new PlanningToolResult("c" + i, "inspect_item", true, false, "OK", "s" + i,
+                    List.of(), List.of(), List.of()));
+        }
+        List<ExternalDocumentEvidence> eightDocs = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) {
+            eightDocs.add(new ExternalDocumentEvidence("d" + i, "W", "https://example.org/" + i, "T" + i,
+                    "m", "1.0", "1.21.1", "excerpt " + i, true, false, false, i));
+        }
+        PlanningTurnBundle tier0Bundle = samplePlanning("回退").withToolRoundResults(
+                List.of(), eightDocs, sixteen, 3, 0, List.of());
+        JsonObject tier0 = PlanningContextSerializer.serializeBoundedPlanningContext(tier0Bundle);
+        JsonArray hist0 = tier0.getAsJsonArray("tool_history");
+        assertEquals(12, hist0.size());
+        assertEquals("c5", hist0.get(0).getAsJsonObject().get("call_id").getAsString());
+        assertEquals("c16", hist0.get(11).getAsJsonObject().get("call_id").getAsString());
+        JsonArray docs0 = tier0.getAsJsonArray("external_documents");
+        assertEquals(6, docs0.size());
+        assertEquals("d3", docs0.get(0).getAsJsonObject().get("doc_id").getAsString());
+        assertEquals("d8", docs0.get(5).getAsJsonObject().get("doc_id").getAsString());
+
+        // 7 large Chinese results force tier 1 (cap 6): keeps c2..c7, not c1..c6.
+        List<PlanningToolResult> heavy = new ArrayList<>();
+        for (int i = 1; i <= 7; i++) {
+            heavy.add(new PlanningToolResult("h" + i, "read_mod_data", true, false, "OK", "s" + i,
+                    List.of(), List.of(), List.of(), "甲".repeat(1_200), false));
+        }
+        JsonObject tier1 = PlanningContextSerializer.serializeBoundedPlanningContext(
+                samplePlanning("回退").withToolRoundResults(List.of(), List.of(), heavy, 2, 0, List.of()));
+        assertTrue(tier1.get("budget_trimmed").getAsBoolean());
+        JsonArray hist1 = tier1.getAsJsonArray("tool_history");
+        assertEquals(6, hist1.size());
+        assertEquals("h2", hist1.get(0).getAsJsonObject().get("call_id").getAsString());
+        assertEquals("h7", hist1.get(5).getAsJsonObject().get("call_id").getAsString());
+    }
+
+    @Test
+    void finalRoundNonCompliantNativeToolCallsFallBackWithoutExecuting() throws Exception {
+        var cfg = new PlanningToolExecutorPort.PlanningLoopConfig(2, 8, 2, 48, 65_536);
+        AtomicInteger executed = new AtomicInteger(0);
+        PlanningToolExecutorPort executor = stubExecutor(cfg, false, "", tr -> {
+            executed.incrementAndGet();
+            return new PlanningToolResult(tr.callId(), tr.toolName(), true, false, "OK",
+                    "本地查到：可用三块铁锭合成。", List.of(), List.of(), List.of());
+        });
+        JavaTurnRuntime rt = newRuntime(newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096), executor);
+        String r1Call = """
+                {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                  "role":"assistant","content":null,
+                  "tool_calls":[{"id":"c1","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                }}]}
+                """;
+        List<String> finalResponses = List.of(
+                // content: null + tool_calls -> EMPTY_RESPONSE fallback
+                """
+                {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                  "role":"assistant","content":null,
+                  "tool_calls":[{"id":"c2","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                }}]}
+                """,
+                // prose + finish_reason="tool_calls"
+                """
+                {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                  "role":"assistant","content":"Let me inspect that.",
+                  "tool_calls":[{"id":"c2","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                }}]}
+                """,
+                // prose + dropped tool_calls even when gateway reports finish_reason="stop"
+                """
+                {"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{
+                  "role":"assistant","content":"One moment, pulling up the file.",
+                  "tool_calls":[{"id":"c2","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                }}]}
+                """);
+        for (int i = 0; i < finalResponses.size(); i++) {
+            executed.set(0);
+            AtomicInteger round = new AtomicInteger(0);
+            String r2 = finalResponses.get(i);
+            handlerRef.set((ex, body) -> sendJson(ex, 200, round.incrementAndGet() == 1 ? r1Call : r2));
+            var reply = rt.submitTurn(req("fr-tc-" + i, "怎么做", HeldItemSnapshot.emptyHand()))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals(1, executed.get(), "Dropped final-round tool call must never execute (case " + i + ")");
+            assertTrue(reply.dialogue.contains("三块铁锭"), "case " + i + ": " + reply.dialogue);
+            assertFalse(reply.dialogue.contains("Let me inspect"));
+            assertFalse(reply.dialogue.contains("One moment"));
+        }
+    }
+
+    @Test
+    void truncatedNativeToolCallOnLengthSkipsMalformedArgsAndRecovers() throws Exception {
+        String truncated = """
+                {"model":"m","choices":[{"index":0,"finish_reason":"length","message":{
+                  "role":"assistant","content":null,
+                  "tool_calls":[{"id":"c1","type":"function","function":{"name":"search_mods","arguments":"{\\"query\\":\\"drag"}}]
+                }}]}
+                """;
+        NativeTurnException ex = assertThrows(NativeTurnException.class, () ->
+                CloudReplyParser.parseCompletionResponse(truncated, "m", API_KEY, "龙", false, true));
+        assertTrue(CloudReplyParser.isFinishReasonLengthError(ex));
+
+        // Non-length malformed arguments keep existing empty-args behavior.
+        String nonLen = truncated.replace("\"length\"", "\"tool_calls\"");
+        var parsedNonLen = CloudReplyParser.parseCompletionResponse(nonLen, "m", API_KEY, "龙", false, true);
+        assertEquals(1, parsedNonLen.toolRequests.size());
+        assertTrue(parsedNonLen.toolRequests.getFirst().arguments().isEmpty());
+
+        // End-to-end: does NOT run unfiltered search_mods({}), instead triggers 1-shot length recovery.
+        AtomicInteger executed = new AtomicInteger(0);
+        AtomicInteger calls = new AtomicInteger(0);
+        handlerRef.set((exchange, body) -> sendJson(exchange, 200,
+                calls.incrementAndGet() == 1 ? truncated : textCompletion("已简明回答。", "stop")));
+        JavaTurnRuntime rt = newRuntime(
+                newProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 4_096),
+                stubExecutor(PlanningToolExecutorPort.PlanningLoopConfig.defaults(), false, "", tr -> {
+                    executed.incrementAndGet();
+                    return new PlanningToolResult(tr.callId(), tr.toolName(), true, false, "OK", "x",
+                            List.of(), List.of(), List.of());
+                }));
+        var reply = rt.submitTurn(req("trunc-tc", "有哪些龙模组", HeldItemSnapshot.emptyHand()))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(0, executed.get());
+        assertEquals(2, calls.get());
+        assertEquals("已简明回答。", reply.dialogue);
+    }
+
+    @Test
+    void duplicateToolCallIdsAcrossRoundsAreDeduplicatedAndNonNativeResultPreserved() {
+        PlanningToolResult nonNative = new PlanningToolResult(
+                "call_1", "lookup_mod_documentation", true, false, "OK", "prefetch-keep",
+                List.of(), List.of(), List.of());
+        PlanningToolRequest r1Req = new PlanningToolRequest("call_1", "inspect_item", Map.of("item", "a"), "");
+        PlanningToolResult r1Res = new PlanningToolResult(
+                "call_1", "inspect_item", true, false, "OK", "native-r1", List.of(), List.of(), List.of());
+        PlanningToolRequest r2Req = new PlanningToolRequest("call_1", "inspect_item", Map.of("item", "b"), "");
+        PlanningToolResult r2Res = new PlanningToolResult(
+                "call_1", "inspect_item", true, false, "OK", "native-r2", List.of(), List.of(), List.of());
+        TurnToolContext ctx = TurnToolContext.initial(true, false)
+                .withRoundResults(List.of(), List.of(), List.of(nonNative, r1Res, r2Res), 2, 0, List.of())
+                .withAppendedRound(new TurnToolContext.ToolRound("", List.of(r1Req), List.of(r1Res), true))
+                .withAppendedRound(new TurnToolContext.ToolRound("", List.of(r2Req), List.of(r2Res), true));
+
+        JsonObject payload = CloudPromptAssembler.buildTurnRequestPayload(
+                CloudProviderConfig.defaults(), req("dup-id", "查", HeldItemSnapshot.emptyHand()).withToolContext(ctx));
+        JsonArray msgs = payload.getAsJsonArray("messages");
+        String id1 = msgs.get(2).getAsJsonObject().getAsJsonArray("tool_calls").get(0).getAsJsonObject().get("id").getAsString();
+        String toolId1 = msgs.get(3).getAsJsonObject().get("tool_call_id").getAsString();
+        String id2 = msgs.get(4).getAsJsonObject().getAsJsonArray("tool_calls").get(0).getAsJsonObject().get("id").getAsString();
+        String toolId2 = msgs.get(5).getAsJsonObject().get("tool_call_id").getAsString();
+        assertEquals(id1, toolId1);
+        assertEquals(id2, toolId2);
+        assertNotEquals(id1, id2);
+        assertTrue(msgs.get(3).getAsJsonObject().get("content").getAsString().contains("native-r1"));
+        assertTrue(msgs.get(5).getAsJsonObject().get("content").getAsString().contains("native-r2"));
+
+        JsonObject user = JsonParser.parseString(msgs.get(1).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+        JsonArray hist = user.getAsJsonObject("tool_context").getAsJsonArray("tool_history");
+        assertEquals(1, hist.size());
+        assertEquals("prefetch-keep", hist.get(0).getAsJsonObject().get("summary").getAsString());
+    }
+
+    @Test
+    void finalRoundLengthRecoveryReasoningNoneFallbackToLowAndRound1FinalRound() throws Exception {
+        // #13: maxModelRounds=2, round 1 calls tool, round 2 (final) hits length -> round 3 (+1) recovers once.
+        var twoCfg = new PlanningToolExecutorPort.PlanningLoopConfig(2, 8, 2, 48, 65_536);
+        PlanningToolExecutorPort exec2 = stubExecutor(twoCfg, false, "", tr -> new PlanningToolResult(
+                tr.callId(), tr.toolName(), true, false, "OK", "本地证据：耐久 700。",
+                List.of(), List.of(), List.of()));
+        AtomicInteger calls = new AtomicInteger(0);
+        handlerRef.set((ex, body) -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) {
+                sendJson(ex, 200, """
+                        {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                          "role":"assistant","content":null,
+                          "tool_calls":[{"id":"c1","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                        }}]}
+                        """);
+            } else if (n == 2) {
+                sendJson(ex, 200, textCompletion("", "length"));
+            } else {
+                sendJson(ex, 200, textCompletion("最终收束：耐久 700。", "stop"));
+            }
+        });
+        JavaTurnRuntime rt2 = newRuntime(newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096), exec2);
+        assertEquals("最终收束：耐久 700。",
+                rt2.submitTurn(req("lr-final", "耐久", HeldItemSnapshot.emptyHand())).future().get(5, TimeUnit.SECONDS).dialogue);
+        assertEquals(3, calls.get());
+
+        // Capped at +1: if round 3 also hits length, falls back without a 4th call.
+        calls.set(0);
+        handlerRef.set((ex, body) -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) {
+                sendJson(ex, 200, """
+                        {"model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{
+                          "role":"assistant","content":null,
+                          "tool_calls":[{"id":"c1","type":"function","function":{"name":"inspect_item","arguments":"{}"}}]
+                        }}]}
+                        """);
+            } else {
+                sendJson(ex, 200, textCompletion("", "length"));
+            }
+        });
+        var fb = rt2.submitTurn(req("lr-cap", "耐久", HeldItemSnapshot.emptyHand())).future().get(5, TimeUnit.SECONDS);
+        assertEquals(3, calls.get());
+        assertTrue(fb.dialogue.contains("耐久 700"), fb.dialogue);
+
+        // #14: turn request with reasoning_effort="none" rejected falls back to "low" (and to omitted once "low" is omitted).
+        capturedBodies.clear();
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("reasoning_effort") && "none".equals(p.get("reasoning_effort").getAsString())) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"reasoning_effort\",\"message\":\"'none' is not one of ['low','medium','high']\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-low", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider o4 = newProvider(CloudProviderPreset.OPENAI, "o4-mini", 4_096);
+        NativeTurnRequest noneReq = req("re-none", "简答", HeldItemSnapshot.emptyHand())
+                .withToolContext(TurnToolContext.initial(false, false).withReasoningEffortCap("none"));
+        assertEquals("ok-low", o4.generateReply(noneReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS).dialogue);
+        assertEquals(2, capturedBodies.size());
+        assertEquals("none", JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject().get("reasoning_effort").getAsString());
+        assertEquals("low", JsonParser.parseString(capturedBodies.get(1)).getAsJsonObject().get("reasoning_effort").getAsString());
+        capturedBodies.clear();
+        o4.generateReply(noneReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        assertEquals(1, capturedBodies.size());
+        assertEquals("low", JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject().get("reasoning_effort").getAsString());
+
+        // When "low" is already omitted, "none" falls back to omitted (null).
+        capturedBodies.clear();
+        handlerRef.set((ex, body) -> {
+            JsonObject p = JsonParser.parseString(body).getAsJsonObject();
+            if (p.has("reasoning_effort")) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"reasoning_effort\",\"message\":\"unsupported\"}}");
+            } else {
+                sendJson(ex, 200, textCompletion("ok-omit", "stop"));
+            }
+        });
+        OpenAiCompatibleCloudProvider noEffort = newProvider(CloudProviderPreset.OPENAI, "gpt-6-noeffort", 4_096);
+        noEffort.generateReply(req("re-low", "hi", HeldItemSnapshot.emptyHand()), CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        capturedBodies.clear();
+        noEffort.generateReply(noneReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        assertEquals(2, capturedBodies.size());
+        assertFalse(JsonParser.parseString(capturedBodies.get(1)).getAsJsonObject().has("reasoning_effort"));
+
+        // #19: round 1 is finalRound (no tools/tool_choice) when maxModelRounds==1, maxToolCalls==0, or prefetch spent budget.
+        handlerRef.set((ex, body) -> sendJson(ex, 200, textCompletion("直接答。", "stop")));
+        for (var cfg : List.of(
+                new PlanningToolExecutorPort.PlanningLoopConfig(1, 8, 2, 48, 65_536),
+                new PlanningToolExecutorPort.PlanningLoopConfig(4, 0, 0, 48, 65_536))) {
+            capturedBodies.clear();
+            JavaTurnRuntime rt1 = newRuntime(
+                    newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096),
+                    stubExecutor(cfg, false, "", tr -> null));
+            rt1.submitTurn(req("r1-f-" + cfg.maxModelRounds(), "你好", HeldItemSnapshot.emptyHand()))
+                    .future().get(5, TimeUnit.SECONDS);
+            JsonObject sent = JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject();
+            assertFalse(sent.has("tools"), "Expected no tools for " + cfg);
+            assertFalse(sent.has("tool_choice"), "Expected no tool_choice for " + cfg);
+        }
+
+        // maxToolCalls==1 after 1 prefetch call (usedTools==1) -> round 1 is finalRound.
+        capturedBodies.clear();
+        var oneToolCfg = new PlanningToolExecutorPort.PlanningLoopConfig(4, 1, 1, 48, 65_536);
+        JavaTurnRuntime rtPrefetch = newRuntime(
+                newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096),
+                stubExecutor(oneToolCfg, true, "", tr -> new PlanningToolResult(
+                        tr.callId(), tr.toolName(), true, true, "OK", "prefetched",
+                        List.of(), List.of(), List.of())));
+        ItemIdentity item = new ItemIdentity("demo:wand", "demo", "wand", "魔杖", "", List.of(), true);
+        ExternalKnowledgeLookupDescriptor desc = new ExternalKnowledgeLookupDescriptor(
+                "ITEM", "demo:wand", "demo", "魔杖", "", "demo", "Demo", "1.0", "1.21.1", "neoforge",
+                List.of(), "CONFIRMED", List.of(), "item_usage", true);
+        KnowledgeEvidenceBundle ke = new KnowledgeEvidenceBundle(
+                "ITEM_USES", "demo:wand", null, null, List.of(item), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), false, List.of(), List.of(), List.of(),
+                List.of(), List.of(desc), List.of());
+        rtPrefetch.submitTurn(req("r1-pf", "这魔杖有什么用", HeldItemSnapshot.emptyHand()).withKnowledgeEvidence(ke))
+                .future().get(5, TimeUnit.SECONDS);
+        JsonObject pfSent = JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject();
+        assertFalse(pfSent.has("tools"));
+        assertFalse(pfSent.has("tool_choice"));
+    }
+
+    @Test
+    void replacedDanglingPromiseOnPlanningClearsProposedAiRoutesAndResetsMoodAndGesture() throws Exception {
+        var oneRoundCfg = new PlanningToolExecutorPort.PlanningLoopConfig(1, 4, 0, 48, 65_536);
+        AtomicInteger validatorCalls = new AtomicInteger(0);
+        PlannedRouteCandidate aiRoute = new PlannedRouteCandidate(
+                "ai-secret-route", 1, "未展示的AI路线", "magic", "收益", "低",
+                List.of(), List.of(), List.of(), "先做魔法书。", RouteFeasibilityState.equipOrExploreVerified(),
+                List.of(), 10, true, "", RouteOrigin.AI_LOCAL_GROUNDED, "magic",
+                List.of(), List.of(), List.of(), List.of(), List.of(), "ai");
+        handlerRef.set((ex, body) -> sendJson(ex, 200, textCompletion(
+                "{\"dialogue\":\"我查一下。\",\"mood\":\"happy\",\"gesture\":\"wave\","
+                        + "\"proposed_routes\":[{\"route_id\":\"ai-secret-route\",\"objective\":\"未展示的AI路线\","
+                        + "\"recommended_next_action\":\"先做魔法书。\"}]}", "stop")));
+        JavaTurnRuntime rt = newRuntime(
+                newProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "m", 4_096),
+                stubExecutor(oneRoundCfg, false, "", tr -> null));
+        rt.setRouteAdmissionValidator((proposals, auth, gc, kb, docs) -> {
+            validatorCalls.incrementAndGet();
+            return new RouteAdmissionValidatorPort.AdmissionBatch(List.of(aiRoute), List.of(), List.of(), List.of());
+        });
+        var reply = rt.submitTurn(req("dp-plan", "下一步做什么", HeldItemSnapshot.emptyHand())
+                        .withPlanningContext(samplePlanning("本地回退。")))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(0, validatorCalls.get(), "Unseen proposedAiRoutes must be cleared before verification");
+        assertNull(reply.proposedAiRoutes);
+        assertTrue(reply.planningResult.proposedRoutes().stream()
+                .noneMatch(r -> "ai-secret-route".equals(r.routeId())));
+        assertEquals(CompanionMood.CALM.id(), reply.mood);
+        assertEquals(CompanionGesture.NONE.id(), reply.gesture);
+        assertFalse(reply.moodExplicit);
+        assertTrue(reply.dialogue.contains("没有实际发起查询"), reply.dialogue);
+    }
+
+    private static void assertNoConsecutiveUserMessages(JsonArray messages) {
+        String prev = "";
+        for (int i = 0; i < messages.size(); i++) {
+            String role = messages.get(i).getAsJsonObject().get("role").getAsString();
+            assertFalse("user".equals(prev) && "user".equals(role),
+                    "Consecutive user messages at index " + i + ": " + messages);
+            prev = role;
+        }
+    }
+
+    private static final class RecordingSharedMemoryPort implements SharedMemoryPort {
+        private final List<TurnCommitInput> commits;
+        RecordingSharedMemoryPort(List<TurnCommitInput> commits) { this.commits = commits; }
+        @Override public ScopeSnapshot loadSnapshot(SessionContext s, String c) { return NONE.loadSnapshot(s, c); }
+        @Override public TurnMemoryContext prepareTurn(SessionContext s, String c, String m,
+                TurnGameContextCapture g, List<ExplorationObservation> o, long t) { return TurnMemoryContext.EMPTY; }
+        @Override public TurnUndoToken commitTurn(TurnCommitInput input) {
+            commits.add(input);
+            return TurnUndoToken.NONE;
+        }
+        @Override public void rollbackTurn(TurnUndoToken token) {}
+        @Override public boolean recordDepartureIfAbsent(SessionContext s, String c, List<String> k,
+                String n, long gt, long now) { return false; }
+        @Override public int recordWitnessedRespawn(SessionContext s, String c, long gt, long now) { return 0; }
+        @Override public void onSessionEnded(SessionContext s) {}
     }
 
     private static String verifyDialogue(NativeTurnRequest request, String dialogue) {
