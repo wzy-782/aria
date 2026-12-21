@@ -15,6 +15,7 @@ public record PlanningToolRequest(
 
     public static final int MAX_CALL_ID_CHARS = 128;
     public static final int MAX_ARG_KEYS = 8;
+    public static final int MAX_ARG_KEY_CHARS = 64;
     public static final int MAX_ARG_VALUE_CHARS = 320;
 
     public PlanningToolRequest {
@@ -30,19 +31,25 @@ public record PlanningToolRequest(
                 if (entry.getKey() == null || entry.getKey().isBlank()) {
                     continue;
                 }
-                String val = entry.getValue() == null ? "" : entry.getValue().trim();
-                if (val.length() > MAX_ARG_VALUE_CHARS) {
-                    val = val.substring(0, MAX_ARG_VALUE_CHARS);
+                String key = truncateSafe(entry.getKey().trim().toLowerCase(Locale.ROOT), MAX_ARG_KEY_CHARS);
+                if (key.isEmpty()) {
+                    continue;
                 }
-                safeArgs.put(entry.getKey().trim().toLowerCase(Locale.ROOT), val);
+                String val = truncateSafe(entry.getValue() == null ? "" : entry.getValue().trim(), MAX_ARG_VALUE_CHARS);
+                safeArgs.put(key, val);
                 count++;
             }
         }
         arguments = Map.copyOf(safeArgs);
-        reason = reason == null ? "" : reason.trim();
-        if (reason.length() > 160) {
-            reason = reason.substring(0, 160);
+        reason = truncateSafe(reason == null ? "" : reason.trim(), 160);
+    }
+
+    private static String truncateSafe(String raw, int maxChars) {
+        if (raw.length() <= maxChars) {
+            return raw;
         }
+        int end = Character.isHighSurrogate(raw.charAt(maxChars - 1)) ? maxChars - 1 : maxChars;
+        return raw.substring(0, end);
     }
 
     private static String sanitizeCallId(String raw) {

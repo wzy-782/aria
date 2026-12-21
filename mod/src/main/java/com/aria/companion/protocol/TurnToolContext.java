@@ -264,8 +264,10 @@ public record TurnToolContext(
 
     /** True when any untrusted local guide, mod datapack JSON, or bytecode summary entered this turn. */
     public boolean hasUntrustedLocalData() {
-        return addedLocalEvidence.stream().anyMatch(item -> UNTRUSTED_LOCAL_KINDS.contains(item.kind()))
-                || toolHistory.stream().anyMatch(PlanningToolResult::untrustedDocument);
+        return addedLocalEvidence.stream()
+                        .anyMatch(item -> item.untrusted() || UNTRUSTED_LOCAL_KINDS.contains(item.kind()))
+                || toolHistory.stream().anyMatch(PlanningToolResult::untrustedDocument)
+                || rounds.stream().flatMap(r -> r.results().stream()).anyMatch(PlanningToolResult::untrustedDocument);
     }
 
     public TurnToolContext withGuardNote(String note) {

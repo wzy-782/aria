@@ -27,7 +27,11 @@ public interface ModpackInspectionPort {
     int MAX_DATA_READ_CHARS = 6_000;
     int MAX_BEHAVIOR_CHARS = 6_000;
 
-    record Page<T>(List<T> items, int totalMatched, int offset, int limit, boolean hasMore) {
+    record Page<T>(List<T> items, int totalMatched, int offset, int limit, boolean hasMore, boolean scanTruncated) {
+        public Page(List<T> items, int totalMatched, int offset, int limit, boolean hasMore) {
+            this(items, totalMatched, offset, limit, hasMore, false);
+        }
+
         public Page {
             items = items == null ? List.of() : List.copyOf(items);
             offset = Math.max(0, offset);
@@ -36,21 +40,25 @@ public interface ModpackInspectionPort {
         }
 
         public static <T> Page<T> empty(int offset, int limit) {
-            return new Page<>(List.of(), 0, offset, limit, false);
+            return new Page<>(List.of(), 0, offset, limit, false, false);
         }
 
         public static <T> Page<T> slice(List<T> all, int offset, int limit) {
+            return slice(all, offset, limit, false);
+        }
+
+        public static <T> Page<T> slice(List<T> all, int offset, int limit, boolean scanTruncated) {
             int safeOffset = Math.max(0, offset);
             int safeLimit = Math.max(1, Math.min(MAX_PAGE_LIMIT, limit <= 0 ? 20 : limit));
             if (all == null || all.isEmpty()) {
-                return new Page<>(List.of(), 0, safeOffset, safeLimit, false);
+                return new Page<>(List.of(), 0, safeOffset, safeLimit, false, scanTruncated);
             }
             int total = all.size();
             if (safeOffset >= total) {
-                return new Page<>(List.of(), total, safeOffset, safeLimit, false);
+                return new Page<>(List.of(), total, safeOffset, safeLimit, false, scanTruncated);
             }
-            int end = Math.min(total, safeOffset + safeLimit);
-            return new Page<>(all.subList(safeOffset, end), total, safeOffset, safeLimit, end < total);
+            int end = (int) Math.min(total, (long) safeOffset + safeLimit);
+            return new Page<>(all.subList(safeOffset, end), total, safeOffset, safeLimit, end < total, scanTruncated);
         }
     }
 
@@ -278,6 +286,9 @@ public interface ModpackInspectionPort {
         public ModDataRead {
             modId = InstalledModMetadata.sanitizeToken(modId, 80).toLowerCase(Locale.ROOT);
             path = InstalledModMetadata.sanitizeInline(path, 240);
+            if (content != null && content.length() > MAX_DATA_READ_CHARS) {
+                hasMore = true;
+            }
             content = boundText(content, MAX_DATA_READ_CHARS);
             offset = Math.max(0, offset);
             totalChars = Math.max(0, totalChars);
@@ -306,6 +317,9 @@ public interface ModpackInspectionPort {
             modId = InstalledModMetadata.sanitizeToken(modId, 80).toLowerCase(Locale.ROOT);
             registryId = InstalledModMetadata.sanitizeToken(registryId, 160).toLowerCase(Locale.ROOT);
             className = InstalledModMetadata.sanitizeInline(className, 200);
+            if (content != null && content.length() > MAX_BEHAVIOR_CHARS) {
+                truncated = true;
+            }
             content = boundText(content, MAX_BEHAVIOR_CHARS);
             statusCode = (statusCode == null || statusCode.isBlank())
                     ? (found ? "OK" : "NOT_FOUND")

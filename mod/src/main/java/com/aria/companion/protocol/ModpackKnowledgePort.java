@@ -165,10 +165,11 @@ public interface ModpackKnowledgePort {
             String query, String modId, String tag, int offset, int limit) {
         int safeLimit = Math.max(1, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, limit <= 0 ? 20 : limit));
         int safeOffset = Math.max(0, offset);
-        if (query == null || query.isBlank()) {
+        if (query == null || query.isBlank() || safeOffset >= ModpackInspectionPort.MAX_PAGE_LIMIT) {
             return ModpackInspectionPort.Page.empty(safeOffset, safeLimit);
         }
-        ItemLookupResult res = inspectItem(query, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, safeOffset + safeLimit));
+        int fetchLimit = (int) Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, (long) safeOffset + safeLimit);
+        ItemLookupResult res = inspectItem(query, fetchLimit);
         if (res == null || res.items().isEmpty()) {
             return ModpackInspectionPort.Page.empty(safeOffset, safeLimit);
         }

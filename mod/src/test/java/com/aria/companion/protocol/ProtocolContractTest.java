@@ -567,6 +567,40 @@ class ProtocolContractTest {
         assertEquals(List.of("b"), page.items());
         assertEquals(3, page.totalMatched());
         assertTrue(page.hasMore());
+        assertFalse(page.scanTruncated());
+        ModpackInspectionPort.Page<String> truncPage =
+                ModpackInspectionPort.Page.slice(List.of("a"), 0, 10, true);
+        assertFalse(truncPage.hasMore());
+        assertTrue(truncPage.scanTruncated());
+
+        // 9-arg PlanningToolResult carrying untrusted local evidence & rounds-only TurnToolContext.
+        PlanningEvidenceItem untrustedEv = new PlanningEvidenceItem(
+                "ev-u", "custom_note", EvidenceStatus.INCOMPLETE, null, null, "src", "txt", true, "", Map.of());
+        PlanningToolResult untrusted9 = new PlanningToolResult(
+                "call_u", "read_local_guide", true, false, "OK", "s", List.of(untrustedEv), List.of(), List.of());
+        assertTrue(untrusted9.untrustedDocument());
+        TurnToolContext roundsOnly = TurnToolContext.initial(true, false)
+                .withAppendedRound(new TurnToolContext.ToolRound("", List.of(), List.of(untrusted9), true));
+        assertTrue(roundsOnly.hasUntrustedLocalData());
+
+        // Argument key cap (64) & surrogate-safe value truncation.
+        String longKey = "k".repeat(100);
+        String splitEmoji = "a".repeat(PlanningToolRequest.MAX_ARG_VALUE_CHARS - 1) + "\uD83D\uDD25";
+        PlanningToolRequest boundedReq = new PlanningToolRequest("c", "search_mods", Map.of(longKey, splitEmoji), "");
+        String storedKey = boundedReq.arguments().keySet().iterator().next();
+        assertEquals(PlanningToolRequest.MAX_ARG_KEY_CHARS, storedKey.length());
+        assertEquals(PlanningToolRequest.MAX_ARG_VALUE_CHARS - 1, boundedReq.arguments().get(storedKey).length());
+
+        // Record clamping flips hasMore/truncated to true.
+        assertTrue(new ModpackInspectionPort.ModDataRead(
+                true, "m", "data/m/a.json", "x".repeat(ModpackInspectionPort.MAX_DATA_READ_CHARS + 10),
+                0, 7000, false, "OK", "").hasMore());
+        assertTrue(new ModpackInspectionPort.ModBehaviorSummary(
+                true, "m", "m:a", "com.m.A", "x".repeat(ModpackInspectionPort.MAX_BEHAVIOR_CHARS + 10),
+                false, "OK", "").truncated());
+        assertTrue(new LocalGuidePort.GuideArticlePage(
+                true, "m", "a", "t", "manual", false, "x".repeat(LocalGuidePort.MAX_READ_CHARS + 10),
+                0, 5000, false, "").hasMore());
 
         PlannedRouteCandidate legacy = new PlannedRouteCandidate(
                 "legacy-route",

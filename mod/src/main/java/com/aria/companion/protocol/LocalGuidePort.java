@@ -58,6 +58,7 @@ public interface LocalGuidePort {
                         ? MAX_READ_CHARS - 1
                         : MAX_READ_CHARS;
                 text = text.substring(0, end);
+                hasMore = true;
             }
             offset = Math.max(0, offset);
             totalChars = Math.max(0, totalChars);

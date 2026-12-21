@@ -63,7 +63,7 @@ public record PlanningToolResult(
                     : MAX_CONTENT_CHARS;
             content = content.substring(0, end);
         }
-        if (!addedExternalDocs.isEmpty()) {
+        if (!addedExternalDocs.isEmpty() || addedLocalEvidence.stream().anyMatch(PlanningEvidenceItem::untrusted)) {
             untrustedDocument = true;
         }
     }
