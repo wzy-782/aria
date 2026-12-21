@@ -47,6 +47,11 @@ public final class ModrinthIdentityResolver {
     private static final String MODRINTH_API_BASE = "https://api.modrinth.com/v2";
     private static final String ACCEPT_JSON = "application/json";
     private static final Pattern VALID_SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{0,63}$");
+    // InstalledModMetadataCapture appends the loader version and optionally a language provider.
+    private static final String LANGUAGE = "(?!(?:neoforge|forge|fabric|quilt)\\b)[a-z][a-z0-9_.-]*";
+    private static final Pattern LOADER_LABEL = Pattern.compile(
+            "(neoforge|forge|fabric|quilt)(?:-[0-9]+(?:\\.[0-9]+){1,3}(?:-(?:alpha|beta|rc)[0-9]*)?)?"
+                    + "(?: \\(" + LANGUAGE + "\\)|/" + LANGUAGE + ")?");
     private static final Pattern NON_ALNUM_PATTERN = Pattern.compile("[^a-z0-9]+");
 
     private final ExternalFetchClient fetchClient;
@@ -92,11 +97,14 @@ public final class ModrinthIdentityResolver {
             return new ResolutionOutcome(null, null, "", false);
         }
 
-        String modKey = !modId.isEmpty() ? modId : normalizeAlnum(modName);
         String modVersion = firstNonBlank(descriptor.modVersion(), installedModVersionHint);
         String mcVersion = firstNonBlank(descriptor.minecraftVersion(), minecraftVersionHint);
-        String loader = safeLower(descriptor.loader());
+        String loader = loaderFamily(descriptor.loader());
         List<String> declaredUrls = descriptor.declaredUrls() == null ? List.of() : descriptor.declaredUrls();
+
+        // A different loader, slug hint or declared repo must pass confirmation again.
+        String modKey = modId + "|" + modName + "|" + loader + "|" + extractModrinthSlugHint(declaredUrls).orElse("")
+                + "|" + extractCodeHostRepos(declaredUrls);
 
         // 1. Check 7-day disk cache first (zero network calls on hit)
         if (cacheStore != null) {
@@ -152,46 +160,41 @@ public final class ModrinthIdentityResolver {
             }
         }
 
-        if (isCancelled(cancellationToken)) {
-            return new ResolutionOutcome(null, FetchOutcome.Status.CANCELLED, "cancelled", false);
-        }
-        if (isTimedOut(deadlineEpochMs)) {
-            return new ResolutionOutcome(null, FetchOutcome.Status.TIMEOUT, "timeout", false);
-        }
-
         // 3. Fallback search (/v2/search?query=...&facets=[["project_type:mod"]]&limit=5)
-        String searchTerm = !modName.isEmpty() ? modName : modId.replace('_', ' ');
-        String searchUrl = MODRINTH_API_BASE + "/search?query=" + urlEncodeQuery(searchTerm)
-                + "&facets=" + urlEncodeQuery("[[\"project_type:mod\"]]")
-                + "&limit=5";
-        FetchOutcome searchOutcome = fetchClient.get(searchUrl, ACCEPT_JSON, deadlineEpochMs, cancellationToken);
-        if (!searchOutcome.isOk()) {
-            if (isHardStopFailure(searchOutcome.status())) {
+        String idWords = modId.replace('_', ' ');
+        List<String> terms = new ArrayList<>(2);
+        terms.add(firstNonBlank(modName, idWords));
+        // A localized mod name can miss an English catalog. Never send gameplay queries to Modrinth.
+        if (modName.chars().anyMatch(c -> c > 127) && VALID_SLUG_PATTERN.matcher(modId).matches()) {
+            terms.add(idWords);
+        }
+        SearchCandidate candidate = null;
+        for (String term : terms) {
+            if (isCancelled(cancellationToken)) {
+                return new ResolutionOutcome(null, FetchOutcome.Status.CANCELLED, "cancelled", false);
+            }
+            if (isTimedOut(deadlineEpochMs)) {
+                return new ResolutionOutcome(null, FetchOutcome.Status.TIMEOUT, "timeout", false);
+            }
+            String searchUrl = MODRINTH_API_BASE + "/search?query=" + urlEncodeQuery(term)
+                    + "&facets=" + urlEncodeQuery("[[\"project_type:mod\"]]") + "&limit=5";
+            FetchOutcome searchOutcome = fetchClient.get(searchUrl, ACCEPT_JSON, deadlineEpochMs, cancellationToken);
+            if (!searchOutcome.isOk()) {
+                if (searchOutcome.status() == FetchOutcome.Status.NOT_FOUND) {
+                    continue;
+                }
                 return new ResolutionOutcome(null, searchOutcome.status(), searchOutcome.detail(), false);
             }
-            if (searchOutcome.status() != FetchOutcome.Status.NOT_FOUND) {
-                lastFailure = searchOutcome.status();
-                lastDetail = searchOutcome.detail();
+            candidate = selectBestSearchCandidate(
+                    searchOutcome.bodyText(), modId, modName, loader, mcVersion, attemptedSlugsOrIds);
+            if (candidate != null) {
+                break;
             }
+        }
+        if (candidate == null) {
             if (lastFailure != null) {
                 return new ResolutionOutcome(null, lastFailure, lastDetail, false);
             }
-            CachedModIdentity unconfirmed = unconfirmedIdentity(modId, modName);
-            cacheUnconfirmed(modKey, modVersion, mcVersion, unconfirmed);
-            return new ResolutionOutcome(unconfirmed, null, "", false);
-        }
-
-        SearchCandidate candidate = selectBestSearchCandidate(
-                searchOutcome.bodyText(), modId, modName, loader, mcVersion);
-        if (candidate == null || candidate.projectId().isEmpty()) {
-            CachedModIdentity unconfirmed = unconfirmedIdentity(modId, modName);
-            cacheUnconfirmed(modKey, modVersion, mcVersion, unconfirmed);
-            return new ResolutionOutcome(unconfirmed, null, "", false);
-        }
-
-        // Avoid repeating a /v2/project/{id|slug} lookup already fetched and evaluated above
-        if (attemptedSlugsOrIds.contains(safeLower(candidate.projectId()))
-                || (!candidate.slug().isEmpty() && attemptedSlugsOrIds.contains(safeLower(candidate.slug())))) {
             CachedModIdentity unconfirmed = unconfirmedIdentity(modId, modName);
             cacheUnconfirmed(modKey, modVersion, mcVersion, unconfirmed);
             return new ResolutionOutcome(unconfirmed, null, "", false);
@@ -297,7 +300,8 @@ public final class ModrinthIdentityResolver {
             return Optional.of(unconfirmedIdentity(modId, modName));
         }
 
-        boolean loaderMatches = !targetLoader.isEmpty() && loaders.contains(targetLoader);
+        String family = loaderFamily(targetLoader);
+        boolean loaderMatches = !family.isEmpty() && loaders.contains(family);
         boolean mcVersionMatches = !targetMcVersion.isEmpty() && matchesMcVersion(gameVersions, targetMcVersion);
         boolean bothLoaderAndMcMatch = loaderMatches && mcVersionMatches;
 
@@ -469,14 +473,21 @@ public final class ModrinthIdentityResolver {
         }
     }
 
-    private record SearchCandidate(String projectId, String slug) {}
+    private static String loaderFamily(String loader) {
+        String label = safeLower(loader);
+        var match = LOADER_LABEL.matcher(label);
+        return match.matches() ? match.group(1) : label;
+    }
+
+    private record SearchCandidate(String projectId) {}
 
     private SearchCandidate selectBestSearchCandidate(
             String jsonBody,
             String modId,
             String modName,
             String targetLoader,
-            String targetMcVersion) {
+            String targetMcVersion,
+            Set<String> attemptedSlugsOrIds) {
         if (jsonBody == null || jsonBody.isBlank()) {
             return null;
         }
@@ -503,7 +514,10 @@ public final class ModrinthIdentityResolver {
                 String slug = getStringField(hit, "slug");
                 String title = getStringField(hit, "title");
                 String projectId = firstNonBlank(getStringField(hit, "project_id"), slug);
-                if (projectId.isEmpty() || !matchesNormalizedNameOrId(slug, title, modId, modName)) {
+                if (!VALID_SLUG_PATTERN.matcher(safeLower(projectId)).matches()
+                        || attemptedSlugsOrIds.contains(safeLower(projectId))
+                        || attemptedSlugsOrIds.contains(safeLower(slug))
+                        || !matchesNormalizedNameOrId(slug, title, modId, modName)) {
                     continue;
                 }
                 int score = 1;
@@ -520,7 +534,7 @@ public final class ModrinthIdentityResolver {
                 }
                 if (score > bestScore) {
                     bestScore = score;
-                    best = new SearchCandidate(projectId, slug);
+                    best = new SearchCandidate(projectId);
                 }
             }
             return best;

@@ -388,16 +388,7 @@ public final class GenericHtmlDocAdapter {
             return null;
         }
 
-        List<String> exactTargets = new ArrayList<>();
-        if (descriptor != null) {
-            if (!descriptor.displayName().isBlank()) {
-                exactTargets.add(descriptor.displayName().trim());
-            }
-            String regPhrase = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
-            if (regPhrase.length() >= 3) {
-                exactTargets.add(regPhrase);
-            }
-        }
+        List<String> exactTargets = DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor);
 
         String targetMc = SourceDiscoveryOrchestrator.normalizeVersionToken(firstNonBlank(
                 descriptor == null ? "" : descriptor.minecraftVersion(),
@@ -410,7 +401,8 @@ public final class GenericHtmlDocAdapter {
         int bestVersionTieBreak = 0;
         for (ExtractedLink link : links) {
             URI candidateUri = tryParseUri(link.url());
-            if (candidateUri == null || candidateUri.getUserInfo() != null
+            if (!SourceDiscoveryOrchestrator.isEligibleDocumentUrl(link.url())
+                    || candidateUri == null || candidateUri.getUserInfo() != null
                     || !UrlSecurityPolicy.isSameSite(landingUri, candidateUri)) {
                 continue;
             }

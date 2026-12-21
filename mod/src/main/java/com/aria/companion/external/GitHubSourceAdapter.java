@@ -63,7 +63,9 @@ public final class GitHubSourceAdapter {
     private static final String ACCEPT_GITHUB_RAW = "application/vnd.github.raw+json";
     private static final String ACCEPT_HTML = "text/html, application/xhtml+xml, text/plain;q=0.8";
     private static final String ACCEPT_TEXT = "text/plain, text/markdown, text/x-markdown;q=0.9";
-    private static final long MIN_REMAINING_MS_FOR_WIKI_HOP = 500L;
+    private static final long MIN_REMAINING_MS_FOR_HOP = 500L;
+    private static final Set<String> GUIDE_DIRECTORIES = Set.of(
+            "guides", "guide", "en_us", "zh_cn", "en", "zh", "items", "blocks", "entities");
 
     private final ExternalFetchClient fetchClient;
     private final ExternalCacheStore cacheStore;
@@ -505,9 +507,19 @@ public final class GitHubSourceAdapter {
             }
         }
 
-        List<DocsFileCandidate> candidates = parseAndRankMatchingDocsFiles(listingJson, repoRef, request);
+        DocsListing listing = parseAndRankMatchingDocsFiles(listingJson, docsSubPath, repoRef, request);
+        // Only the root listing may lead to one advertised guide directory; still at most two files.
+        if ("docs".equals(docsSubPath) && request.operationKind() == OperationKind.RETRIEVE_PUBLIC_GUIDE
+                && listing.files().isEmpty() && !listing.guidePath().isEmpty()
+                && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
+                && !isCancelled(cancellationToken) && !failure.isTerminalStop()) {
+            fetchDocsDirectory(
+                    repoRef, listing.guidePath(), request, modId, modName, modVer, mcVer, cap,
+                    deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
+            return;
+        }
         int fetchedCount = 0;
-        for (DocsFileCandidate cand : candidates) {
+        for (DocsFileCandidate cand : listing.files()) {
             if (countSatisfactory(collected, request, cap) >= cap || fetchedCount >= 2 || isTimedOut(deadlineEpochMs)
                     || isCancelled(cancellationToken) || failure.isTerminalStop()) {
                 break;
@@ -620,7 +632,7 @@ public final class GitHubSourceAdapter {
 
         // If on wiki root, follow at most 1 whole-word-matching /wiki/<Page> link (works on BOTH fresh & cached root!)
         if (repoRef.subPath().isEmpty() && !wikiLinks.isEmpty()
-                && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_WIKI_HOP
+                && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
                 && !isCancelled(cancellationToken)) {
             String wikiPrefix = wikiBase.toLowerCase(Locale.ROOT) + "/";
             ExtractedLink bestWikiLink = pickBestWikiLink(wikiLinks, wikiPrefix, request);
@@ -749,37 +761,40 @@ public final class GitHubSourceAdapter {
     }
 
     private record DocsFileCandidate(String path, String rawUrl, String htmlUrl, double score) {}
+    private record DocsListing(List<DocsFileCandidate> files, String guidePath) {}
 
     /**
      * B5 + B6: Parses a GitHub {@code contents/docs} listing and returns ONLY {@code .md}/{@code .txt}
      * files whose name or path matches the subject or query content words as whole words (never
      * fetching unrelated files like {@code docs/Development.md}).
      */
-    private List<DocsFileCandidate> parseAndRankMatchingDocsFiles(
-            String jsonBody, GitHubRepoRef repoRef, RetrievalRequest request) {
+    private DocsListing parseAndRankMatchingDocsFiles(
+            String jsonBody, String directory, GitHubRepoRef repoRef, RetrievalRequest request) {
         List<DocsFileCandidate> out = new ArrayList<>();
+        String guidePath = "";
         if (jsonBody == null || jsonBody.isBlank()) {
-            return out;
+            return new DocsListing(out, guidePath);
         }
         JsonArray entries;
         try {
             JsonElement parsed = JsonParser.parseString(jsonBody);
             if (parsed == null || !parsed.isJsonArray()) {
-                return out;
+                return new DocsListing(out, guidePath);
             }
             entries = parsed.getAsJsonArray();
         } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
             LOGGER.debug("Ignoring malformed GitHub contents JSON: {}", ex.getMessage());
-            return out;
+            return new DocsListing(out, guidePath);
         }
 
         ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
         List<String> targetWords = PassageSelector.extractSubjectOrQueryContentWords(
                 request.sanitizedQuery(), descriptor);
         if (targetWords.isEmpty()) {
-            return out;
+            return new DocsListing(out, guidePath);
         }
 
+        List<String> exactTargets = DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor);
         for (JsonElement el : entries) {
             if (el == null || !el.isJsonObject()) {
                 continue;
@@ -787,21 +802,27 @@ public final class GitHubSourceAdapter {
             try {
                 JsonObject item = el.getAsJsonObject();
                 String type = getStringField(item, "type");
+                String name = getStringField(item, "name");
+                String path = getStringField(item, "path");
+                if (!isSafePathSegment(name) || !path.equals(directory + "/" + name)) {
+                    continue;
+                }
+                if ("dir".equals(type) && GUIDE_DIRECTORIES.contains(name) && guidePath.isEmpty()) {
+                    guidePath = path;
+                }
                 if (!"file".equalsIgnoreCase(type)) {
                     continue;
                 }
-                String name = getStringField(item, "name");
                 String lowerName = name.toLowerCase(Locale.ROOT);
                 if (!lowerName.endsWith(".md") && !lowerName.endsWith(".txt")) {
                     continue;
                 }
-                String path = getStringField(item, "path");
                 Optional<String> safeEncodedPath = encodeSafePath(path);
                 if (safeEncodedPath.isEmpty()) {
                     continue;
                 }
 
-                double score = scoreDocsFilenameStrict(name, path, targetWords, descriptor);
+                double score = scoreDocsFilenameStrict(name, path, targetWords, exactTargets);
                 if (score <= 0.0) {
                     continue;
                 }
@@ -823,14 +844,14 @@ public final class GitHubSourceAdapter {
 
         out.sort(Comparator.comparingDouble(DocsFileCandidate::score).reversed()
                 .thenComparing(DocsFileCandidate::path));
-        return out;
+        return new DocsListing(out, guidePath);
     }
 
     private static double scoreDocsFilenameStrict(
             String name,
             String path,
             List<String> targetWords,
-            ExternalKnowledgeLookupDescriptor descriptor) {
+            List<String> exactTargets) {
         String lowName = name.toLowerCase(Locale.ROOT);
         if (lowName.contains("changelog") || lowName.contains("license")
                 || lowName.contains("contributing") || lowName.contains("code_of_conduct")
@@ -850,15 +871,8 @@ public final class GitHubSourceAdapter {
             }
         }
 
-        if (descriptor != null) {
-            if (!descriptor.displayName().isBlank()
-                    && PassageSelector.containsWholeWordIgnoreCase(normalized, descriptor.displayName())) {
-                score += 12.0;
-                matchedWords++;
-            }
-            String regPath = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
-            if (regPath.length() >= 3
-                    && PassageSelector.containsWholeWordIgnoreCase(normalized, regPath)) {
+        for (String target : exactTargets) {
+            if (PassageSelector.containsWholeWordIgnoreCase(normalized, target)) {
                 score += 12.0;
                 matchedWords++;
             }
@@ -888,15 +902,19 @@ public final class GitHubSourceAdapter {
                     continue;
                 }
                 JsonObject src = el.getAsJsonObject();
-                if (!"file".equalsIgnoreCase(getStringField(src, "type"))) {
+                String type = getStringField(src, "type").toLowerCase(Locale.ROOT);
+                String name = getStringField(src, "name");
+                if (!"file".equals(type) && !("dir".equals(type) && GUIDE_DIRECTORIES.contains(name))) {
                     continue;
                 }
                 JsonObject dst = new JsonObject();
-                dst.addProperty("type", "file");
-                dst.addProperty("name", getStringField(src, "name"));
+                dst.addProperty("type", type);
+                dst.addProperty("name", name);
                 dst.addProperty("path", getStringField(src, "path"));
-                dst.addProperty("download_url", getStringField(src, "download_url"));
-                dst.addProperty("html_url", getStringField(src, "html_url"));
+                if ("file".equals(type)) {
+                    dst.addProperty("download_url", getStringField(src, "download_url"));
+                    dst.addProperty("html_url", getStringField(src, "html_url"));
+                }
                 compact.add(dst);
             }
             return compact.toString();
@@ -914,8 +932,7 @@ public final class GitHubSourceAdapter {
             return null;
         }
 
-        String displayPhrase = descriptor == null ? "" : descriptor.displayName().trim();
-        String regPhrase = descriptor == null ? "" : PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
+        List<String> exactTargets = DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor);
 
         ExtractedLink best = null;
         double bestScore = 0.0;
@@ -937,13 +954,11 @@ public final class GitHubSourceAdapter {
 
             double score = 0.0;
             int matchedWords = 0;
-            if (!displayPhrase.isEmpty() && PassageSelector.containsWholeWordIgnoreCase(combined, displayPhrase)) {
-                score += 12.0;
-                matchedWords++;
-            }
-            if (!regPhrase.isEmpty() && PassageSelector.containsWholeWordIgnoreCase(combined, regPhrase)) {
-                score += 12.0;
-                matchedWords++;
+            for (String target : exactTargets) {
+                if (PassageSelector.containsWholeWordIgnoreCase(combined, target)) {
+                    score += 12.0;
+                    matchedWords++;
+                }
             }
             for (String word : targetWords) {
                 if (PassageSelector.containsWholeWordIgnoreCase(combined, word)) {
@@ -1171,7 +1186,10 @@ public final class GitHubSourceAdapter {
                     && GITHUB_RAW_HOST.equalsIgnoreCase(uri.getHost())
                     && uri.getUserInfo() == null) {
                 List<String> decodedSegs = splitAndDecodeSafePath(uri.getRawPath());
-                if (decodedSegs != null && decodedSegs.size() >= 4) {
+                if (decodedSegs != null && decodedSegs.size() >= 4
+                        && decodedSegs.get(0).equalsIgnoreCase(repoRef.owner())
+                        && decodedSegs.get(1).equalsIgnoreCase(repoRef.repo())
+                        && uri.getPath().endsWith("/" + decodeSegmentSafe(safeEncodedPath))) {
                     StringBuilder rebuilt = new StringBuilder("https://").append(GITHUB_RAW_HOST);
                     for (String seg : decodedSegs) {
                         rebuilt.append('/').append(encodeSegment(seg));
@@ -1195,7 +1213,11 @@ public final class GitHubSourceAdapter {
                     && GITHUB_WEB_HOST.equalsIgnoreCase(uri.getHost())
                     && uri.getUserInfo() == null) {
                 List<String> decodedSegs = splitAndDecodeSafePath(uri.getRawPath());
-                if (decodedSegs != null && decodedSegs.size() >= 2) {
+                if (decodedSegs != null && decodedSegs.size() >= 5
+                        && decodedSegs.get(0).equalsIgnoreCase(repoRef.owner())
+                        && decodedSegs.get(1).equalsIgnoreCase(repoRef.repo())
+                        && "blob".equals(decodedSegs.get(2))
+                        && uri.getPath().endsWith("/" + decodeSegmentSafe(safeEncodedPath))) {
                     StringBuilder rebuilt = new StringBuilder("https://").append(GITHUB_WEB_HOST);
                     for (String seg : decodedSegs) {
                         rebuilt.append('/').append(encodeSegment(seg));

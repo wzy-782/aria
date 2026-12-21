@@ -116,7 +116,12 @@ public final class PassageSelector {
         // B3 first-paragraph rule: when query has no content words besides the subject/title,
         // the excerpt MUST start with the article's first substantive paragraph.
         if (isQueryBareSubject(pageTitle, sanitizedQuery, descriptor)) {
-            return buildLeadFirstExcerpt(passages, cleanTitle, budget);
+            String lead = buildLeadFirstExcerpt(passages, cleanTitle, budget);
+            // A guide about a different subject can describe the requested object much further down.
+            if (extractedText.length() <= budget || !hasSpecificObject(descriptor)
+                    || isDocumentRelevant(pageTitle, lead, sanitizedQuery, descriptor)) {
+                return lead;
+            }
         }
 
         QueryProfile query = buildQueryProfile(sanitizedQuery, pageTitle, descriptor);
@@ -243,7 +248,7 @@ public final class PassageSelector {
      * B3 strict relevance gate:
      * <ul>
      *   <li>With descriptor (displayName or registryId present): {@code title} OR {@code excerpt}
-     *       contains {@code displayName}, OR {@code registryId}-path phrase, OR ALL of either's
+     *       contains a localized name, installed English name, registry path or ALL of one name's
      *       content words (whole-word case-insensitive; Chinese by substring; excluding mod-name
      *       words and {@code <= 2}-letter ASCII words).</li>
      *   <li>Without descriptor (or mod-only descriptor with no item subject): {@code title} /
@@ -266,31 +271,29 @@ public final class PassageSelector {
 
         if (descriptor != null
                 && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
-            String displayName = descriptor.displayName().trim();
-            String regPathPhrase = extractRegistryPathPhrase(descriptor.registryId());
-
-            if (!displayName.isEmpty()
-                    && (containsPhraseMatch(safeTitle, displayName)
-                            || containsPhraseMatch(safeExcerpt, displayName))) {
-                return true;
+            for (String name : DocumentAliases.subjects(descriptor)) {
+                if (containsPhraseMatch(safeTitle, name) || containsPhraseMatch(safeExcerpt, name)) {
+                    return true;
+                }
+                List<String> words = extractContentWordsForRelevance(name, modNameWords, false);
+                if (containsAllContentWords(safeTitle, words) || containsAllContentWords(safeExcerpt, words)) {
+                    return true;
+                }
             }
-            if (!regPathPhrase.isEmpty()
-                    && (containsPhraseMatch(safeTitle, regPathPhrase)
-                            || containsPhraseMatch(safeExcerpt, regPathPhrase))) {
-                return true;
-            }
-
-            List<String> displayWords = extractContentWordsForRelevance(displayName, modNameWords, false);
-            if (!displayWords.isEmpty()
-                    && (containsAllContentWords(safeTitle, displayWords)
-                            || containsAllContentWords(safeExcerpt, displayWords))) {
-                return true;
-            }
-            List<String> regWords = extractContentWordsForRelevance(regPathPhrase, modNameWords, false);
-            if (!regWords.isEmpty()
-                    && (containsAllContentWords(safeTitle, regWords)
-                            || containsAllContentWords(safeExcerpt, regWords))) {
-                return true;
+            // An unverified translation needs a verbatim mention plus title or registry corroboration.
+            if (containsCjk(descriptor.displayName()) && DocumentAliases.englishName(descriptor).isEmpty()) {
+                String hint = DocumentAliases.articleHint(sanitizedQuery, descriptor);
+                if (!hint.isEmpty() && containsPhraseMatch(safeExcerpt, hint)) {
+                    if (containsPhraseMatch(safeTitle, hint)) {
+                        return true;
+                    }
+                    for (String word : extractContentWordsForRelevance(
+                            extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false)) {
+                        if (containsContentWord(safeTitle, word) || containsContentWord(safeExcerpt, word)) {
+                            return true;
+                        }
+                    }
+                }
             }
             return false;
         }
@@ -340,13 +343,8 @@ public final class PassageSelector {
             return true;
         }
 
-        // Collect known subject words (descriptor displayName + registryId path + article title prefix)
-        Set<String> subjectWords = new LinkedHashSet<>();
-        if (descriptor != null) {
-            subjectWords.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
-            subjectWords.addAll(extractContentWordsForRelevance(
-                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
-        }
+        // Collect known subject words and article title prefix.
+        Set<String> subjectWords = new LinkedHashSet<>(extractSubjectOrQueryContentWords("", descriptor));
         String baseTitle = stripSiteTitleSuffix(pageTitle);
         if (!baseTitle.isEmpty()) {
             subjectWords.addAll(extractContentWordsForRelevance(baseTitle, modNameWords, false));
@@ -373,8 +371,7 @@ public final class PassageSelector {
     }
 
     /**
-     * Extracts subject content words (from descriptor {@code displayName} &amp; {@code registryId}
-     * path, or query when no descriptor is present) for B5/B6 whole-word link and file filtering.
+     * Extracts public subject words (or query when no subject is present) for B5/B6 link and file filtering.
      */
     public static List<String> extractSubjectOrQueryContentWords(
             String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
@@ -382,9 +379,9 @@ public final class PassageSelector {
         if (descriptor != null
                 && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
             Set<String> out = new LinkedHashSet<>();
-            out.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
-            out.addAll(extractContentWordsForRelevance(
-                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
+            for (String name : DocumentAliases.subjects(descriptor)) {
+                out.addAll(extractContentWordsForRelevance(name, modNameWords, false));
+            }
             if (!out.isEmpty()) {
                 return List.copyOf(out);
             }
@@ -1262,10 +1259,9 @@ public final class PassageSelector {
         if (!baseTitle.isEmpty()) {
             titleAndSubjectWords.addAll(extractContentWordsForRelevance(baseTitle, modNameWords, false));
         }
-        if (descriptor != null) {
-            titleAndSubjectWords.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
-            titleAndSubjectWords.addAll(extractContentWordsForRelevance(
-                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
+        List<String> subjects = DocumentAliases.subjects(descriptor);
+        for (String name : subjects) {
+            titleAndSubjectWords.addAll(extractContentWordsForRelevance(name, modNameWords, false));
         }
 
         String query = sanitizedQuery == null ? "" : sanitizedQuery.trim();
@@ -1318,8 +1314,7 @@ public final class PassageSelector {
         }
 
         if (descriptor != null) {
-            String displayName = descriptor.displayName();
-            if (!displayName.isBlank()) {
+            for (String displayName : subjects) {
                 String lowDisplay = displayName.toLowerCase(Locale.ROOT);
                 if (lowDisplay.length() >= 2 && !hasFocus) {
                     exactPhrases.add(lowDisplay);
@@ -1339,18 +1334,6 @@ public final class PassageSelector {
                             itemTerms.add(sw);
                         }
                     }
-                }
-            }
-
-            String registryId = descriptor.registryId();
-            if (!registryId.isBlank()) {
-                String pathPhrase = extractRegistryPathPhrase(registryId).toLowerCase(Locale.ROOT);
-                if (pathPhrase.length() >= 3 && !hasFocus) {
-                    exactPhrases.add(pathPhrase);
-                }
-                for (String token : tokenize(pathPhrase)) {
-                    mergeWeight(weights, token, subjectWeight);
-                    itemTerms.add(token);
                 }
             }
 

@@ -650,6 +650,10 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         sb.append(effectiveModId).append('|');
         sb.append("max=").append(request.maxDocuments()).append('|');
         if (descriptor != null) {
+            sb.append(descriptor.objectType()).append('|');
+            sb.append(descriptor.modName().toLowerCase(Locale.ROOT)).append('|');
+            sb.append(DocumentAliases.englishName(descriptor)).append('|');
+            sb.append(DocumentAliases.articleHint(request.sanitizedQuery(), descriptor).toLowerCase(Locale.ROOT)).append('|');
             sb.append(descriptor.registryId().toLowerCase(Locale.ROOT)).append('|');
             sb.append(descriptor.displayName().toLowerCase(Locale.ROOT)).append('|');
             sb.append(descriptor.loader().toLowerCase(Locale.ROOT)).append('|');

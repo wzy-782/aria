@@ -232,6 +232,11 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
         return Optional.empty();
     }
 
+    // Resource labels and new title candidates were not necessarily in the guarded request.
+    boolean allowsArticleName(String name) {
+        return checkField(name, false, false, collectKnownPlayerNames()).isEmpty();
+    }
+
     private Optional<String> checkField(
             String rawValue,
             boolean isVersionField,

@@ -213,9 +213,20 @@ public final class MediaWikiSourceAdapter {
         boolean siteIsChinese = host.startsWith("zh.")
                 || (descriptor != null && PassageSelector.containsCjk(descriptor.displayName())
                         && descriptor.registryId().isBlank());
-        List<String> titles = siteIsChinese
-                ? buildChineseTitleCandidates(request, descriptor)
-                : buildEnglishTitleCandidates(request, descriptor);
+        List<String> titles = new ArrayList<>();
+        if (siteIsChinese) {
+            titles.addAll(buildChineseTitleCandidates(request, descriptor));
+        }
+        // A mod wiki's hostname does not reliably indicate the language of its articles.
+        if (!siteIsChinese || PassageSelector.hasSpecificObject(descriptor)) {
+            titles.addAll(buildEnglishTitleCandidates(request, descriptor));
+        }
+        if (!siteIsChinese) {
+            String localized = DocumentAliases.localizedTitle(descriptor);
+            if (!localized.isEmpty()) {
+                titles.add(localized);
+            }
+        }
         for (String title : titles) {
             if (candidateUrls.size() >= MAX_CANDIDATES_PER_SITE) {
                 break;
@@ -319,7 +330,7 @@ public final class MediaWikiSourceAdapter {
      * B2 English title candidate builder (max {@value #MAX_CANDIDATES_PER_SITE}, zero item/mechanic
      * word lists):
      * <ul>
-     *   <li>With descriptor: {@code displayName} (if non-CJK) and {@code registryId} path.</li>
+     *   <li>With descriptor: public English names, registry path and at most one explicit article hint.</li>
      *   <li>Without descriptor: cleaned subject phrase (question words removed), followed by its
      *       parts (longest first, singularizing simple English plurals).</li>
      * </ul>
@@ -331,6 +342,11 @@ public final class MediaWikiSourceAdapter {
 
         if (descriptor != null
                 && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+            String english = DocumentAliases.englishName(descriptor);
+            if (!english.isEmpty()) {
+                addTitleCandidate(titles, seen, Character.isUpperCase(english.charAt(0))
+                        ? english.replace(' ', '_') : toWikiTitleCase(english));
+            }
             String display = descriptor.displayName().trim();
             if (!display.isEmpty() && !PassageSelector.containsCjk(display)) {
                 addTitleCandidate(titles, seen, toWikiTitleCase(display));
@@ -338,6 +354,10 @@ public final class MediaWikiSourceAdapter {
             String regPath = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
             if (!regPath.isEmpty()) {
                 addTitleCandidate(titles, seen, toWikiTitleCase(regPath));
+            }
+            if (titles.size() < MAX_CANDIDATES_PER_SITE) {
+                addTitleCandidate(titles, seen, toWikiTitleCase(
+                        DocumentAliases.articleHint(request.sanitizedQuery(), descriptor)));
             }
             return List.copyOf(titles);
         }
@@ -636,13 +656,10 @@ public final class MediaWikiSourceAdapter {
 
         if (descriptor != null
                 && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
-            String displayName = descriptor.displayName().trim();
-            if (!displayName.isEmpty() && matchesSegmentPhraseOrWords(lastSegment, displayName, descriptor)) {
-                return true;
-            }
-            String regPhrase = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
-            if (!regPhrase.isEmpty() && matchesSegmentPhraseOrWords(lastSegment, regPhrase, descriptor)) {
-                return true;
+            for (String phrase : DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor)) {
+                if (matchesSegmentPhraseOrWords(lastSegment, phrase, descriptor)) {
+                    return true;
+                }
             }
             return false;
         }
