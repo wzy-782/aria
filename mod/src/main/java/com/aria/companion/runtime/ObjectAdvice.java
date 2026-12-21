@@ -40,7 +40,7 @@ final class ObjectAdvice {
     private static final Pattern FALSE_EXTERNAL_LOOKUP_EN = Pattern.compile(
             "(?i)\\bI\\s+(?:just\\s+)?(?:checked|searched)\\s+(?:online|the\\s+(?:public\\s+)?docs|the\\s+wiki)\\b");
     private static final Pattern FALSE_ANY_LOOKUP_ZH = Pattern.compile(
-            "我(?:刚才|刚刚|刚)?查了(?:一下)?");
+            "我(?:刚才|刚刚|刚)?查了(?:一下)?(?=[，。！？；：、,.:;!?\\s]|$)");
 
     private ObjectAdvice() {}
 
@@ -89,7 +89,10 @@ final class ObjectAdvice {
                 || ctx.toolHistory().stream().anyMatch(r -> r.externalCall() || r.guardNotes().contains("external_cache_hit")));
         boolean ranSuccessfulExternal = ctx != null && ctx.toolHistory().stream().anyMatch(r -> r.success()
                 && (r.externalCall() || r.guardNotes().contains("external_cache_hit")));
-        boolean ranAnyLocal = ctx != null && (!noDocs || ctx.toolHistory().stream().anyMatch(r -> !r.externalCall()));
+        boolean ranSuccessfulLocal = ctx != null && ctx.toolHistory().stream()
+                .anyMatch(r -> r.success() && !r.externalCall() && !PlanningToolRegistry.isExternalTool(r.toolName()));
+        boolean hasPreloadedKnowledge = facts != null
+                && (!facts.matchedItems().isEmpty() || !facts.recipes().isEmpty());
         if (!ranExternal) {
             reply.dialogue = FALSE_EXTERNAL_LOOKUP_ZH.matcher(reply.dialogue).replaceAll("我这轮没有联网查询");
             reply.dialogue = FALSE_EXTERNAL_LOOKUP_EN.matcher(reply.dialogue).replaceAll("I haven't checked online this turn");
@@ -98,14 +101,13 @@ final class ObjectAdvice {
                             || FALSE_EXTERNAL_LOOKUP_EN.matcher(reply.overheadBubble).find())) {
                 reply.overheadBubble = null;
             }
-            if (!ranAnyLocal) {
+            if (noDocs && !ranSuccessfulLocal && !hasPreloadedKnowledge) {
                 reply.dialogue = FALSE_ANY_LOOKUP_ZH.matcher(reply.dialogue).replaceAll("我这轮还没实际查询");
                 if (reply.overheadBubble != null && FALSE_ANY_LOOKUP_ZH.matcher(reply.overheadBubble).find()) {
                     reply.overheadBubble = null;
                 }
             }
         }
-        boolean ranSuccessfulLocal = ctx != null && ctx.toolHistory().stream().anyMatch(r -> r.success() && !r.externalCall());
         if (ctx != null && noDocs && !ranSuccessfulExternal && !ranSuccessfulLocal) {
             reply.dialogue = UNCHECKED_MISS.matcher(reply.dialogue).replaceAll("我还不能确定");
             if (reply.overheadBubble != null && UNCHECKED_MISS.matcher(reply.overheadBubble).find()) reply.overheadBubble = null;

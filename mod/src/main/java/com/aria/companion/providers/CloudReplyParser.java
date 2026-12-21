@@ -81,6 +81,7 @@ public final class CloudReplyParser {
     private static final int MAX_TOOL_REQUESTS_PARSED = 8;
     private static final int MAX_RAW_MODEL_CONTENT_CHARS = 4_000;
     public static final String FORMAT_FALLBACK = "reply_format_fallback";
+    public static final String NOTE_DROPPED_NATIVE_TOOL_CALLS = "dropped_native_tool_calls";
     private static final Pattern FORMAT_LABEL = Pattern.compile("(?i)^json\\s*[:：]?\\s*(?=[{\\[]|$)");
     private static final int MAX_MEMORY_UPDATES_PARSED = 4;
     private static final int MAX_INSPECTED_MEMORY_UPDATES = 16;
@@ -165,7 +166,7 @@ public final class CloudReplyParser {
         }
 
         JsonObject firstChoice = choices.get(0).getAsJsonObject();
-        String finishReason = extractFinishReason(firstChoice);
+        String finishReason = extractFinishReason(firstChoice, apiKey);
         boolean finishReasonLength = "length".equalsIgnoreCase(finishReason);
         JsonElement messageEl = firstChoice.get("message");
         if (messageEl == null || !messageEl.isJsonObject()) {
@@ -174,8 +175,9 @@ public final class CloudReplyParser {
         JsonObject message = messageEl.getAsJsonObject();
         String rawContent = extractMessageContent(message);
         boolean hasMessageToolCalls = isNonEmptyCommandElement(message.get("tool_calls"));
+        boolean droppedNativeToolCalls = !allowNativeToolCalls && hasMessageToolCalls;
         List<PlanningToolRequest> nativeToolRequests = allowNativeToolCalls
-                ? parseNativeToolCalls(message.get("tool_calls"), apiKey)
+                ? parseNativeToolCalls(message.get("tool_calls"), apiKey, finishReasonLength)
                 : List.of();
         if ((rawContent == null || rawContent.isBlank()) && nativeToolRequests.isEmpty()) {
             throw emptyResponseException(finishReasonLength);
@@ -229,7 +231,8 @@ public final class CloudReplyParser {
                 effectiveMemoryUpdates,
                 finishReason,
                 redactedRawContent,
-                nativeToolCalls);
+                nativeToolCalls,
+                droppedNativeToolCalls);
     }
 
     static AmbientReactionResult parseAmbientReactionResponse(
@@ -364,7 +367,7 @@ public final class CloudReplyParser {
         return AmbientReactionResult.ok(cleanNotice, mood, gesture, lookAtTarget, usage, moodExplicit);
     }
 
-    private static String extractFinishReason(JsonObject choice) {
+    private static String extractFinishReason(JsonObject choice, String apiKey) {
         if (choice == null) {
             return "";
         }
@@ -372,11 +375,13 @@ public final class CloudReplyParser {
         if (finishEl == null || !finishEl.isJsonPrimitive() || !finishEl.getAsJsonPrimitive().isString()) {
             return "";
         }
-        return sanitizeSingleLine(finishEl.getAsString(), 32).toLowerCase(Locale.ROOT);
+        // Redact before truncating or lowercasing so mixed-case or >32-char keys cannot leak.
+        return sanitizeSingleLine(SecretRedactor.redact(finishEl.getAsString(), apiKey), 32)
+                .toLowerCase(Locale.ROOT);
     }
 
     private static boolean isFinishReasonLength(JsonObject choice) {
-        return "length".equals(extractFinishReason(choice));
+        return "length".equals(extractFinishReason(choice, null));
     }
 
     private static String boundRedactedRawContent(String rawContent, String apiKey) {
@@ -995,7 +1000,8 @@ public final class CloudReplyParser {
         return List.copyOf(out);
     }
 
-    private static List<PlanningToolRequest> parseNativeToolCalls(JsonElement el, String apiKey) {
+    private static List<PlanningToolRequest> parseNativeToolCalls(
+            JsonElement el, String apiKey, boolean finishReasonLength) {
         if (el == null || !el.isJsonArray()) {
             return List.of();
         }
@@ -1052,8 +1058,13 @@ public final class CloudReplyParser {
                         JsonElement parsedArgs = JsonParser.parseString(rawArgs);
                         if (parsedArgs != null && parsedArgs.isJsonObject()) {
                             args = extractToolArguments(parsedArgs.getAsJsonObject(), apiKey);
+                        } else if (finishReasonLength) {
+                            continue;
                         }
                     } catch (JsonParseException | IllegalStateException ignored) {
+                        if (finishReasonLength) {
+                            continue;
+                        }
                         args = Map.of();
                     }
                 }
@@ -1074,11 +1085,17 @@ public final class CloudReplyParser {
             if (val == null || val.isJsonNull()) {
                 continue;
             }
+            String cleanKey = sanitizeSingleLine(
+                    SecretRedactor.redact(e.getKey(), apiKey),
+                    PlanningToolRequest.MAX_ARG_KEY_CHARS);
+            if (cleanKey.isEmpty()) {
+                continue;
+            }
             if (val.isJsonPrimitive()) {
                 String cleanVal = sanitizeSingleLine(
                         SecretRedactor.redact(val.getAsString(), apiKey),
                         PlanningToolRequest.MAX_ARG_VALUE_CHARS);
-                args.put(e.getKey(), cleanVal);
+                args.put(cleanKey, cleanVal);
                 argCount++;
             } else if (val.isJsonArray()) {
                 List<String> parts = new ArrayList<>();
@@ -1091,7 +1108,7 @@ public final class CloudReplyParser {
                     String cleanVal = sanitizeSingleLine(
                             SecretRedactor.redact(String.join(",", parts), apiKey),
                             PlanningToolRequest.MAX_ARG_VALUE_CHARS);
-                    args.put(e.getKey(), cleanVal);
+                    args.put(cleanKey, cleanVal);
                     argCount++;
                 }
             }
@@ -1517,6 +1534,12 @@ public final class CloudReplyParser {
             response.requestedPlanningTools = parsed.toolRequests;
             response.nativeToolCalls = parsed.nativeToolCalls;
         }
+        if (parsed.droppedNativeToolCalls
+                && request.toolContext() != null
+                && request.toolContext().finalRound()
+                && !response.missingFacts.contains(NOTE_DROPPED_NATIVE_TOOL_CALLS)) {
+            response.missingFacts.add(NOTE_DROPPED_NATIVE_TOOL_CALLS);
+        }
         response.finishReason = parsed.finishReason.isEmpty() ? null : parsed.finishReason;
         response.rawModelContent = parsed.rawModelContent.isEmpty() ? null : parsed.rawModelContent;
 
@@ -1676,6 +1699,7 @@ public final class CloudReplyParser {
         final String finishReason;
         final String rawModelContent;
         final boolean nativeToolCalls;
+        final boolean droppedNativeToolCalls;
         private final String untruncatedNarration;
 
         ParsedCompletion(
@@ -1866,6 +1890,7 @@ public final class CloudReplyParser {
                     List.of(),
                     "",
                     "",
+                    false,
                     false);
         }
 
@@ -1892,7 +1917,8 @@ public final class CloudReplyParser {
                 List<MemoryUpdateProposal> memoryUpdates,
                 String finishReason,
                 String rawModelContent,
-                boolean nativeToolCalls) {
+                boolean nativeToolCalls,
+                boolean droppedNativeToolCalls) {
             this.dialogue = dialogue;
             this.overheadBubble = overheadBubble;
             this.resolvedModel = resolvedModel;
@@ -1922,6 +1948,7 @@ public final class CloudReplyParser {
             this.finishReason = finishReason == null ? "" : finishReason;
             this.rawModelContent = rawModelContent == null ? "" : rawModelContent;
             this.nativeToolCalls = nativeToolCalls;
+            this.droppedNativeToolCalls = droppedNativeToolCalls;
         }
     }
 }

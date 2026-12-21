@@ -127,7 +127,8 @@ final class PlanningContextSerializer {
         if (!planning.externalDocuments().isEmpty()) {
             JsonArray docs = new JsonArray();
             int cap = tier == 0 ? 6 : 2;
-            for (int i = 0; i < Math.min(cap, planning.externalDocuments().size()); i++) {
+            int docSize = planning.externalDocuments().size();
+            for (int i = Math.max(0, docSize - cap); i < docSize; i++) {
                 ExternalDocumentEvidence doc = planning.externalDocuments().get(i);
                 JsonObject dObj = new JsonObject();
                 dObj.addProperty("doc_id", sanitizeSingleLine(doc.docId(), 64));
@@ -163,7 +164,8 @@ final class PlanningContextSerializer {
         if (!planning.toolHistory().isEmpty()) {
             JsonArray hist = new JsonArray();
             int cap = tier == 0 ? 12 : (tier == 1 ? 6 : 3);
-            for (int i = 0; i < Math.min(cap, planning.toolHistory().size()); i++) {
+            int histSize = planning.toolHistory().size();
+            for (int i = Math.max(0, histSize - cap); i < histSize; i++) {
                 PlanningToolResult tr = planning.toolHistory().get(i);
                 JsonObject tObj = new JsonObject();
                 tObj.addProperty("call_id", sanitizeSingleLine(tr.callId(), 128));
@@ -345,7 +347,8 @@ final class PlanningContextSerializer {
                     minimal.remove(key);
                     break;
                 }
-                arr.remove(arr.size() - 1);
+                boolean dropOldest = "tool_history".equals(key) || "external_documents".equals(key);
+                arr.remove(dropOldest ? 0 : arr.size() - 1);
             }
         }
         if (utf8ByteLength(minimal) > byteCap && minimal.has("proposed_routes")) {

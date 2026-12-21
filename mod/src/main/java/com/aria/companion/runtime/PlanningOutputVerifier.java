@@ -18,6 +18,7 @@ import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningToolResult;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.RouteAdmissionResult;
@@ -402,11 +403,12 @@ public final class PlanningOutputVerifier {
 
     private static boolean isSubstantivePlanningReply(
             String dialogue, PlanningTurnBundle authoritative, NativeTurnRequest request) {
-        if (!authoritative.toolHistory().isEmpty() || !authoritative.externalDocuments().isEmpty()) {
+        if (authoritative.toolHistory().stream().anyMatch(PlanningToolResult::success)
+                || !authoritative.externalDocuments().isEmpty()) {
             return true;
         }
         var toolCtx = request.toolContext();
-        if (toolCtx != null && (!toolCtx.toolHistory().isEmpty()
+        if (toolCtx != null && (toolCtx.toolHistory().stream().anyMatch(PlanningToolResult::success)
                 || !toolCtx.externalDocuments().isEmpty()
                 || toolCtx.hasUntrustedLocalData())) {
             return true;

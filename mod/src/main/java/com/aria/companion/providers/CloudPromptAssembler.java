@@ -381,9 +381,7 @@ final class CloudPromptAssembler {
                 includeToolContext = hasToolContextContent(ordinaryToolCtx);
             } else {
                 ctxHistory = ordinaryToolCtx.toolHistory().stream()
-                        .filter(tr -> tr != null
-                                && !nativeReplayedResults.contains(tr)
-                                && !nativeReplayedCallIds.contains(tr.callId()))
+                        .filter(tr -> tr != null && !nativeReplayedResults.contains(tr))
                         .toList();
                 ctxEvidence = ordinaryToolCtx.addedLocalEvidence().stream()
                         .filter(ev -> ev != null && !nativeReplayedEvidenceIds.contains(ev.evidenceId()))
@@ -414,23 +412,30 @@ final class CloudPromptAssembler {
         messages.add(userMsg);
         if (!nativeRounds.isEmpty() || !continuationHint.isEmpty()) {
             replaceTrailingMessages(
-                    messages, userMsg, nativeRounds, NATIVE_TOOL_CONTENT_CAP_FULL, trailingAssistant, continuationHint);
+                    messages, userMsg, userContext, nativeRounds, NATIVE_TOOL_CONTENT_CAP_FULL,
+                    trailingAssistant, continuationHint);
         }
         root.add("messages", messages);
 
         int maxRequestBytes = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES;
-        int currentBytes = trimOldestHistoryToByteCap(root, messages, userMsg, userContext, maxRequestBytes);
-        currentBytes = trimPerceptionFieldsToByteCap(
-                root, systemMsg, baseSystemPrompt, userMsg, userContext, maxRequestBytes, currentBytes);
+        int currentBytes = payloadUtf8Bytes(root);
+        boolean nativeRoundDropped = false;
         if (!nativeRounds.isEmpty() && currentBytes > maxRequestBytes) {
+            int beforeCount = nativeRounds.size();
             currentBytes = enforceNativeRoundsByteCap(
-                    root, messages, userMsg, nativeRounds, trailingAssistant, continuationHint,
-                    finalRound, maxRequestBytes, currentBytes);
+                    root, messages, userMsg, userContext, rawToolCtx, nativeRounds,
+                    trailingAssistant, continuationHint, finalRound, maxRequestBytes, currentBytes);
+            nativeRoundDropped = nativeRounds.size() < beforeCount;
+        }
+        if (currentBytes > maxRequestBytes) {
+            currentBytes = trimOldestHistoryToByteCap(root, messages, userMsg, userContext, maxRequestBytes);
+            currentBytes = trimPerceptionFieldsToByteCap(
+                    root, systemMsg, baseSystemPrompt, userMsg, userContext, maxRequestBytes, currentBytes);
         }
         if (includeToolContext && currentBytes > maxRequestBytes) {
             enforceOrdinaryToolContextByteCap(
                     root, userMsg, userContext, ordinaryToolCtx, ctxHistory, ctxEvidence, ctxDocs,
-                    maxRequestBytes, currentBytes);
+                    nativeRoundDropped, maxRequestBytes, currentBytes);
         }
         return root;
     }
@@ -1191,6 +1196,7 @@ final class CloudPromptAssembler {
     private static void replaceTrailingMessages(
             JsonArray messages,
             JsonObject userMsg,
+            JsonObject userContext,
             List<TurnToolContext.ToolRound> nativeRounds,
             int toolContentCap,
             String trailingAssistant,
@@ -1208,6 +1214,9 @@ final class CloudPromptAssembler {
         while (messages.size() > userIdx + 1) {
             messages.remove(messages.size() - 1);
         }
+        boolean userContextChanged = userContext.remove("continuation_hint") != null;
+        Set<String> seenCallIds = new LinkedHashSet<>();
+        int dedupSeq = 0;
         for (TurnToolContext.ToolRound round : nativeRounds) {
             JsonObject assistantMsg = new JsonObject();
             assistantMsg.addProperty("role", "assistant");
@@ -1219,10 +1228,22 @@ final class CloudPromptAssembler {
             } else {
                 assistantMsg.addProperty("content", cleanAssistant);
             }
+            List<PlanningToolRequest> requests = round.requests();
+            String[] replayIds = new String[requests.size()];
             JsonArray toolCallsArr = new JsonArray();
-            for (PlanningToolRequest req : round.requests()) {
+            for (int r = 0; r < requests.size(); r++) {
+                PlanningToolRequest req = requests.get(r);
+                String replayId = req.callId();
+                if (!seenCallIds.add(replayId)) {
+                    String base = replayId.length() > 110 ? replayId.substring(0, 110) : replayId;
+                    do {
+                        dedupSeq++;
+                        replayId = base + "_" + dedupSeq;
+                    } while (!seenCallIds.add(replayId));
+                }
+                replayIds[r] = replayId;
                 JsonObject callObj = new JsonObject();
-                callObj.addProperty("id", req.callId());
+                callObj.addProperty("id", replayId);
                 callObj.addProperty("type", "function");
                 JsonObject fnObj = new JsonObject();
                 fnObj.addProperty("name", sanitizeSingleLine(req.toolName(), 64));
@@ -1240,7 +1261,8 @@ final class CloudPromptAssembler {
 
             List<PlanningToolResult> results = round.results();
             boolean[] consumed = new boolean[results.size()];
-            for (PlanningToolRequest req : round.requests()) {
+            for (int r = 0; r < requests.size(); r++) {
+                PlanningToolRequest req = requests.get(r);
                 PlanningToolResult matched = null;
                 for (int i = 0; i < results.size(); i++) {
                     if (!consumed[i] && results.get(i) != null && req.callId().equals(results.get(i).callId())) {
@@ -1251,7 +1273,7 @@ final class CloudPromptAssembler {
                 }
                 JsonObject toolMsg = new JsonObject();
                 toolMsg.addProperty("role", "tool");
-                toolMsg.addProperty("tool_call_id", req.callId());
+                toolMsg.addProperty("tool_call_id", replayIds[r]);
                 toolMsg.addProperty("content", formatNativeToolResultContent(matched, toolContentCap));
                 messages.add(toolMsg);
             }
@@ -1268,11 +1290,21 @@ final class CloudPromptAssembler {
             }
             String cleanHint = sanitizeMultiline(continuationHint, TurnToolContext.MAX_CONTINUATION_HINT_CHARS);
             if (!cleanHint.isEmpty()) {
-                JsonObject hintMsg = new JsonObject();
-                hintMsg.addProperty("role", "user");
-                hintMsg.addProperty("content", cleanHint);
-                messages.add(hintMsg);
+                JsonObject lastMsg = messages.get(messages.size() - 1).getAsJsonObject();
+                if ("user".equals(lastMsg.get("role").getAsString())) {
+                    // Merge into userContext to avoid consecutive user turns and keep systemMsg within its byte cap.
+                    userContext.addProperty("continuation_hint", cleanHint);
+                    userContextChanged = true;
+                } else {
+                    JsonObject hintMsg = new JsonObject();
+                    hintMsg.addProperty("role", "user");
+                    hintMsg.addProperty("content", cleanHint);
+                    messages.add(hintMsg);
+                }
             }
+        }
+        if (userContextChanged) {
+            userMsg.addProperty("content", CONTEXT_GSON.toJson(userContext));
         }
     }
 
@@ -1325,6 +1357,8 @@ final class CloudPromptAssembler {
             JsonObject root,
             JsonArray messages,
             JsonObject userMsg,
+            JsonObject userContext,
+            TurnToolContext rawToolCtx,
             List<TurnToolContext.ToolRound> nativeRounds,
             String trailingAssistant,
             String continuationHint,
@@ -1332,17 +1366,24 @@ final class CloudPromptAssembler {
             int maxRequestBytes,
             int currentBytes) {
         int contentCap = NATIVE_TOOL_CONTENT_CAP_FULL;
-        while (currentBytes > maxRequestBytes && nativeRounds.size() > 1) {
-            nativeRounds.remove(0);
-            replaceTrailingMessages(messages, userMsg, nativeRounds, contentCap, trailingAssistant, continuationHint);
-            currentBytes = payloadUtf8Bytes(root);
-        }
         for (int cap : NATIVE_TOOL_CONTENT_CAP_FALLBACKS) {
             if (currentBytes <= maxRequestBytes) {
                 break;
             }
             contentCap = cap;
-            replaceTrailingMessages(messages, userMsg, nativeRounds, contentCap, trailingAssistant, continuationHint);
+            replaceTrailingMessages(
+                    messages, userMsg, userContext, nativeRounds, contentCap, trailingAssistant, continuationHint);
+            currentBytes = payloadUtf8Bytes(root);
+        }
+        boolean recordedDrop = false;
+        while (currentBytes > maxRequestBytes && nativeRounds.size() > 1) {
+            nativeRounds.remove(0);
+            if (!recordedDrop) {
+                recordNativeRoundTrimNote(userMsg, userContext, rawToolCtx);
+                recordedDrop = true;
+            }
+            replaceTrailingMessages(
+                    messages, userMsg, userContext, nativeRounds, contentCap, trailingAssistant, continuationHint);
             currentBytes = payloadUtf8Bytes(root);
         }
         if (currentBytes > maxRequestBytes && !nativeRounds.isEmpty()) {
@@ -1351,10 +1392,40 @@ final class CloudPromptAssembler {
                 root.remove(PARAM_TOOLS);
                 root.remove(PARAM_TOOL_CHOICE);
             }
-            replaceTrailingMessages(messages, userMsg, nativeRounds, contentCap, trailingAssistant, continuationHint);
+            if (!recordedDrop) {
+                recordNativeRoundTrimNote(userMsg, userContext, rawToolCtx);
+            }
+            replaceTrailingMessages(
+                    messages, userMsg, userContext, nativeRounds, contentCap, trailingAssistant, continuationHint);
             currentBytes = payloadUtf8Bytes(root);
         }
         return currentBytes;
+    }
+
+    private static void recordNativeRoundTrimNote(
+            JsonObject userMsg, JsonObject userContext, TurnToolContext rawToolCtx) {
+        if (!userContext.has("tool_context") || !userContext.get("tool_context").isJsonObject()) {
+            int rounds = rawToolCtx == null ? 0 : rawToolCtx.roundsExecuted();
+            int ext = rawToolCtx == null ? 0 : rawToolCtx.externalRetrievalsExecuted();
+            userContext.add(
+                    "tool_context",
+                    serializeToolContext(
+                            rounds, ext, List.of(), List.of(), List.of(), List.of(TOOL_CONTEXT_TRIMMED_NOTE), true));
+            userMsg.addProperty("content", CONTEXT_GSON.toJson(userContext));
+            return;
+        }
+        JsonObject tc = userContext.getAsJsonObject("tool_context");
+        JsonArray notes = (tc.has("guard_notes") && tc.get("guard_notes").isJsonArray())
+                ? tc.getAsJsonArray("guard_notes")
+                : new JsonArray();
+        for (int i = 0; i < notes.size(); i++) {
+            if (TOOL_CONTEXT_TRIMMED_NOTE.equals(notes.get(i).getAsString())) {
+                return;
+            }
+        }
+        notes.add(TOOL_CONTEXT_TRIMMED_NOTE);
+        tc.add("guard_notes", notes);
+        userMsg.addProperty("content", CONTEXT_GSON.toJson(userContext));
     }
 
     private static JsonArray serializeRecalledMemories(List<SharedMemoryEntry> entries) {
@@ -1463,6 +1534,7 @@ final class CloudPromptAssembler {
             List<PlanningToolResult> initialHistory,
             List<PlanningEvidenceItem> initialEvidence,
             List<ExternalDocumentEvidence> initialDocs,
+            boolean nativeRoundDropped,
             int maxRequestBytes,
             int currentBytes) {
         if (currentBytes <= maxRequestBytes) {
@@ -1473,6 +1545,9 @@ final class CloudPromptAssembler {
         List<PlanningEvidenceItem> evidence = new ArrayList<>(initialEvidence);
         List<ExternalDocumentEvidence> docs = new ArrayList<>(initialDocs);
         Set<String> notes = new LinkedHashSet<>(toolCtx.guardNotes());
+        if (nativeRoundDropped) {
+            notes.add(TOOL_CONTEXT_TRIMMED_NOTE);
+        }
         boolean compact = false;
 
         // Pass 1: drop oldest entries first while preserving the newest item in each list when possible.
