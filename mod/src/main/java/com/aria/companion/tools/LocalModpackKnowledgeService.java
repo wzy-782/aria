@@ -10,6 +10,13 @@ import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
+import com.aria.companion.protocol.ModpackInspectionPort;
+import com.aria.companion.protocol.ModpackInspectionPort.DimensionInfo;
+import com.aria.companion.protocol.ModpackInspectionPort.EntityInfo;
+import com.aria.companion.protocol.ModpackInspectionPort.ModSummary;
+import com.aria.companion.protocol.ModpackInspectionPort.ModpackIdentity;
+import com.aria.companion.protocol.ModpackInspectionPort.ModpackOverview;
+import com.aria.companion.protocol.ModpackInspectionPort.Page;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -57,6 +64,13 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
     private static final int HARD_MAX_RECIPE_RESULTS = 64;
     private static final int HARD_MAX_USAGE_RESULTS = 64;
     private static final int HARD_MAX_TAG_MEMBERS = 128;
+    private static final Set<String> PLATFORM_MOD_IDS = Set.of("minecraft", "neoforge", "aria");
+    private static final Comparator<DimensionInfo> DIMENSION_ORDER = Comparator
+            .comparing((DimensionInfo d) -> !"minecraft".equals(d.namespace()))
+            .thenComparing(DimensionInfo::dimensionId);
+    private static final Comparator<ModSummary> MOD_CONTENT_ORDER = Comparator
+            .comparingInt(ModSummary::contentScore).reversed()
+            .thenComparing(ModSummary::modId);
 
     private static final Set<String> STANDARD_RECIPE_TYPES = Set.of(
             "minecraft:crafting",
@@ -805,6 +819,366 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
     }
 
     @Override
+    public ModpackOverview getModpackOverview(int maxTopMods) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady && snap.modSummaries.isEmpty()) {
+            return ModpackOverview.EMPTY;
+        }
+        int cap = Math.max(1, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, maxTopMods <= 0 ? 40 : maxTopMods));
+        int totalMods = snap.modSummaries.size();
+        int contentCount = 0;
+        List<ModSummary> top = new ArrayList<>();
+        for (ModSummary summary : snap.modSummaries) {
+            if (summary.contentMod()) {
+                contentCount++;
+                if (!PLATFORM_MOD_IDS.contains(summary.modId())) {
+                    top.add(summary);
+                }
+            }
+        }
+        top.sort(MOD_CONTENT_ORDER);
+        if (top.size() > cap) {
+            top = top.subList(0, cap);
+        }
+        return new ModpackOverview(
+                snap.modpackIdentity,
+                snap.minecraftVersion,
+                snap.loader,
+                totalMods,
+                contentCount,
+                totalMods - contentCount,
+                snap.itemsById.size(),
+                snap.entities.size(),
+                snap.recipesById.size(),
+                snap.dimensions,
+                top,
+                snap.indexReady);
+    }
+
+    @Override
+    public Page<ModSummary> searchMods(String query, boolean contentOnly, int offset, int limit) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (snap.modSummaries.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) {
+            List<ModSummary> matched = new ArrayList<>();
+            for (ModSummary summary : snap.modSummaries) {
+                if (!contentOnly || summary.contentMod()) {
+                    matched.add(summary);
+                }
+            }
+            matched.sort(MOD_CONTENT_ORDER);
+            return Page.slice(matched, offset, limit);
+        }
+        record ScoredMod(ModSummary summary, int tier) {}
+        List<ScoredMod> scored = new ArrayList<>();
+        for (ModSummary summary : snap.modSummaries) {
+            if (contentOnly && !summary.contentMod()) {
+                continue;
+            }
+            InstalledModMetadata meta = snap.modCatalog.findInstalledMod(summary.modId()).orElse(null);
+            int tier = scoreModMatch(summary, meta, q);
+            if (tier > 0) {
+                scored.add(new ScoredMod(summary, tier));
+            }
+        }
+        scored.sort(Comparator.comparingInt(ScoredMod::tier).reversed()
+                .thenComparing(ScoredMod::summary, MOD_CONTENT_ORDER));
+        List<ModSummary> ranked = new ArrayList<>(scored.size());
+        for (ScoredMod entry : scored) {
+            ranked.add(entry.summary());
+        }
+        return Page.slice(ranked, offset, limit);
+    }
+
+    @Override
+    public List<DimensionInfo> listDimensions() {
+        IndexSnapshot snap = snapshotRef.get();
+        return snap.indexReady ? snap.dimensions : List.of();
+    }
+
+    @Override
+    public Page<ItemIdentity> searchItems(String query, String modId, String tag, int offset, int limit) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady) {
+            return Page.empty(offset, limit);
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String normMod = modId == null ? "" : modId.trim().toLowerCase(Locale.ROOT);
+        String normTag = ItemIdentity.normalizeTagId(tag);
+        if (q.isEmpty() && normMod.isEmpty() && normTag.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        Set<String> allowedNs = normMod.isEmpty() ? null : resolveModNamespaces(snap.modCatalog, normMod);
+        List<ItemIdentity> candidates = new ArrayList<>();
+        if (!normTag.isEmpty()) {
+            Set<String> members = snap.tagToMemberSet.get(normTag);
+            if (members == null || members.isEmpty()) {
+                return Page.empty(offset, limit);
+            }
+            for (String memberId : members) {
+                ItemIdentity item = snap.itemsById.get(memberId);
+                if (item != null && (allowedNs == null || allowedNs.contains(item.namespace()))) {
+                    candidates.add(item);
+                }
+            }
+        } else if (allowedNs != null) {
+            for (String ns : allowedNs) {
+                candidates.addAll(snap.itemsByNamespace.getOrDefault(ns, List.of()));
+            }
+        } else {
+            candidates.addAll(snap.itemsById.values());
+        }
+        if (candidates.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        if (q.isEmpty()) {
+            candidates.sort(Comparator.comparing(ItemIdentity::itemId));
+            return Page.slice(candidates, offset, limit);
+        }
+        String qSpaced = q.replace('_', ' ');
+        String[] tokens = qSpaced.indexOf(' ') >= 0 ? qSpaced.split("\\s+") : null;
+        List<ScoredItem> scored = new ArrayList<>();
+        for (ItemIdentity item : candidates) {
+            String id = item.itemId();
+            int score = scoreBilingualMatch(
+                    q, qSpaced, tokens, id, item.path(), item.displayName(),
+                    LocalGuideIndex.englishName(id, "ITEM"),
+                    LocalGuideIndex.chineseName(id, "ITEM"),
+                    item.description());
+            if (score > 0) {
+                scored.add(new ScoredItem(item, score));
+            }
+        }
+        scored.sort(Comparator.comparingInt(ScoredItem::score).reversed()
+                .thenComparing(s -> s.item().itemId()));
+        List<ItemIdentity> ranked = new ArrayList<>(scored.size());
+        for (ScoredItem s : scored) {
+            ranked.add(s.item());
+        }
+        return Page.slice(ranked, offset, limit);
+    }
+
+    @Override
+    public Page<EntityInfo> searchEntities(String query, String modId, int offset, int limit) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady || snap.entities.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String normMod = modId == null ? "" : modId.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty() && normMod.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        List<EntityInfo> candidates;
+        if (!normMod.isEmpty()) {
+            Set<String> allowedNs = resolveModNamespaces(snap.modCatalog, normMod);
+            candidates = new ArrayList<>();
+            for (String ns : allowedNs) {
+                candidates.addAll(snap.entitiesByNamespace.getOrDefault(ns, List.of()));
+            }
+            if (q.isEmpty() && allowedNs.size() > 1) {
+                candidates.sort(Comparator.comparing(EntityInfo::entityId));
+            }
+        } else {
+            candidates = snap.entities;
+        }
+        if (candidates.isEmpty()) {
+            return Page.empty(offset, limit);
+        }
+        if (q.isEmpty()) {
+            return Page.slice(candidates, offset, limit);
+        }
+        String qSpaced = q.replace('_', ' ');
+        String[] tokens = qSpaced.indexOf(' ') >= 0 ? qSpaced.split("\\s+") : null;
+        record ScoredEntity(EntityInfo entity, int score) {}
+        List<ScoredEntity> scored = new ArrayList<>();
+        for (EntityInfo entity : candidates) {
+            String id = entity.entityId();
+            int colon = id.indexOf(':');
+            String path = colon >= 0 ? id.substring(colon + 1) : id;
+            int score = scoreBilingualMatch(
+                    q, qSpaced, tokens, id, path, entity.displayName(),
+                    LocalGuideIndex.englishName(id, "ENTITY"),
+                    LocalGuideIndex.chineseName(id, "ENTITY"),
+                    "");
+            if (score > 0) {
+                scored.add(new ScoredEntity(entity, score));
+            }
+        }
+        scored.sort(Comparator.comparingInt(ScoredEntity::score).reversed()
+                .thenComparing(s -> s.entity().entityId()));
+        List<EntityInfo> ranked = new ArrayList<>(scored.size());
+        for (ScoredEntity s : scored) {
+            ranked.add(s.entity());
+        }
+        return Page.slice(ranked, offset, limit);
+    }
+
+    private static int scoreModMatch(ModSummary summary, InstalledModMetadata meta, String q) {
+        String id = summary.modId();
+        String name = summary.displayName().toLowerCase(Locale.ROOT);
+        if (id.equals(q) || name.equals(q)) {
+            return 4;
+        }
+        if (id.startsWith(q) || name.startsWith(q)) {
+            return 3;
+        }
+        if (id.contains(q) || name.contains(q)) {
+            return 2;
+        }
+        if (meta != null) {
+            for (String ns : meta.declaredNamespaces()) {
+                if (ns.contains(q)) {
+                    return 2;
+                }
+            }
+        }
+        if (summary.description().toLowerCase(Locale.ROOT).contains(q)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static int scoreBilingualMatch(
+            String q,
+            String qSpaced,
+            String[] tokens,
+            String id,
+            String path,
+            String displayName,
+            String enName,
+            String zhName,
+            String description) {
+        if (id.equals(q)) {
+            return 6;
+        }
+        String pathSpaced = path.replace('_', ' ');
+        String disp = displayName.toLowerCase(Locale.ROOT);
+        String en = enName.toLowerCase(Locale.ROOT);
+        String zh = zhName.toLowerCase(Locale.ROOT);
+        if (equalsAny(q, qSpaced, path, pathSpaced, disp, en, zh)) {
+            return 5;
+        }
+        if (id.startsWith(q) || startsWithAny(q, qSpaced, path, pathSpaced, disp, en, zh)) {
+            return 4;
+        }
+        if (id.contains(q) || containsAnyField(q, qSpaced, path, pathSpaced, disp, en, zh)) {
+            return 3;
+        }
+        if (tokens != null && tokens.length > 1) {
+            String combined = id + " " + pathSpaced + " " + disp + " " + en + " " + zh;
+            boolean all = true;
+            for (String tok : tokens) {
+                if (!tok.isEmpty() && !combined.contains(tok)) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) {
+                return 2;
+            }
+        }
+        if (!description.isEmpty()) {
+            String desc = description.toLowerCase(Locale.ROOT);
+            if (desc.contains(q) || (!qSpaced.equals(q) && desc.contains(qSpaced))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    private static boolean equalsAny(String q, String qSpaced, String... fields) {
+        for (String f : fields) {
+            if (!f.isEmpty() && (f.equals(q) || f.equals(qSpaced))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean startsWithAny(String q, String qSpaced, String... fields) {
+        for (String f : fields) {
+            if (!f.isEmpty() && (f.startsWith(q) || f.startsWith(qSpaced))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsAnyField(String q, String qSpaced, String... fields) {
+        for (String f : fields) {
+            if (!f.isEmpty() && (f.contains(q) || f.contains(qSpaced))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> resolveModNamespaces(InstalledModCatalogService catalog, String modId) {
+        InstalledModMetadata meta = catalog.findInstalledMod(modId).orElse(null);
+        return meta == null ? Set.of(modId) : ownedNamespaces(meta);
+    }
+
+    private static Set<String> ownedNamespaces(InstalledModMetadata mod) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        String id = mod.modId();
+        if (!id.isEmpty()) {
+            out.add(id);
+        }
+        for (String ns : mod.declaredNamespaces()) {
+            if (ns.isEmpty() || "c".equals(ns)) {
+                continue;
+            }
+            // Do not credit vanilla/loader registry counts to a third-party mod declaring an override namespace.
+            if (!ns.equals(id) && ("minecraft".equals(ns) || "neoforge".equals(ns))) {
+                continue;
+            }
+            out.add(ns);
+        }
+        return out;
+    }
+
+    private static List<ModSummary> buildModSummaries(
+            List<InstalledModMetadata> mods,
+            Map<String, List<ItemIdentity>> itemsByNamespace,
+            Map<String, Integer> blockCounts,
+            Map<String, List<EntityInfo>> entitiesByNamespace,
+            Map<String, Integer> dimensionCounts,
+            Map<String, Integer> recipeCounts) {
+        if (mods.isEmpty()) {
+            return List.of();
+        }
+        List<ModSummary> out = new ArrayList<>(mods.size());
+        for (InstalledModMetadata mod : mods) {
+            if (mod == null || mod.modId().isEmpty()) {
+                continue;
+            }
+            int items = 0;
+            int blocks = 0;
+            int entities = 0;
+            int dims = 0;
+            int recipes = 0;
+            for (String ns : ownedNamespaces(mod)) {
+                List<ItemIdentity> nsItems = itemsByNamespace.get(ns);
+                if (nsItems != null) items += nsItems.size();
+                blocks += blockCounts.getOrDefault(ns, 0);
+                List<EntityInfo> nsEntities = entitiesByNamespace.get(ns);
+                if (nsEntities != null) entities += nsEntities.size();
+                dims += dimensionCounts.getOrDefault(ns, 0);
+                recipes += recipeCounts.getOrDefault(ns, 0);
+            }
+            boolean content = (items + blocks + entities + dims + recipes) > 0;
+            out.add(new ModSummary(
+                    mod.modId(), mod.displayName(), mod.version(), mod.description(),
+                    items, blocks, entities, dims, recipes, content));
+        }
+        return List.copyOf(out);
+    }
+
+    @Override
     public IngredientResolutionResult resolveIngredient(RecipeIngredientSpec ingredient, int maxAlternatives) {
         IndexSnapshot snap = snapshotRef.get();
         DataFreshness freshness = effectiveFreshness(snap);
@@ -1224,6 +1598,49 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
 
         int inputItemEdgeCount = countPostingEdges(inputItemToRecipeIds);
         InstalledModCatalogService modCatalog = new InstalledModCatalogService(capture.installedMods());
+
+        Map<String, EntityInfo> entityMap = new TreeMap<>();
+        for (EntityInfo entity : capture.registeredEntities()) {
+            if (entity != null && !entity.entityId().isEmpty()) {
+                entityMap.putIfAbsent(entity.entityId(), entity);
+            }
+        }
+        List<EntityInfo> entities = List.copyOf(entityMap.values());
+        Map<String, List<EntityInfo>> entitiesByNsBuilder = new HashMap<>();
+        for (EntityInfo entity : entities) {
+            entitiesByNsBuilder.computeIfAbsent(entity.namespace(), k -> new ArrayList<>()).add(entity);
+        }
+        Map<String, List<EntityInfo>> entitiesByNamespace = new HashMap<>(entitiesByNsBuilder.size());
+        entitiesByNsBuilder.forEach((k, v) -> entitiesByNamespace.put(k, List.copyOf(v)));
+
+        Map<String, DimensionInfo> dimMap = new LinkedHashMap<>();
+        for (DimensionInfo dim : capture.registeredDimensions()) {
+            if (dim != null && !dim.dimensionId().isEmpty()) {
+                dimMap.putIfAbsent(dim.dimensionId(), dim);
+            }
+        }
+        List<DimensionInfo> dimList = new ArrayList<>(dimMap.values());
+        dimList.sort(DIMENSION_ORDER);
+        List<DimensionInfo> dimensions = List.copyOf(dimList);
+
+        Map<String, Integer> dimensionCounts = new HashMap<>();
+        for (DimensionInfo dim : dimensions) {
+            dimensionCounts.merge(dim.namespace(), 1, Integer::sum);
+        }
+        Map<String, Integer> recipeCounts = new HashMap<>();
+        for (RecipeRecord recipe : recipesById.values()) {
+            if (!recipe.modNamespace().isEmpty()) {
+                recipeCounts.merge(recipe.modNamespace(), 1, Integer::sum);
+            }
+        }
+        List<ModSummary> modSummaries = buildModSummaries(
+                modCatalog.listInstalledMods(),
+                itemsByNamespace,
+                capture.blockCountsByNamespace(),
+                entitiesByNamespace,
+                dimensionCounts,
+                recipeCounts);
+
         long durationMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
         return new IndexSnapshot(
                 capture.generation(),
@@ -1254,7 +1671,12 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 partialCount,
                 unsupportedCount,
                 Map.copyOf(unsupportedCounts),
-                modCatalog);
+                modCatalog,
+                entities,
+                Map.copyOf(entitiesByNamespace),
+                dimensions,
+                capture.modpackIdentity(),
+                modSummaries);
     }
 
     private static void indexIngredientIntoRecipeMaps(
@@ -3364,6 +3786,13 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         final int unsupportedRecipeCount;
         final Map<String, Integer> unsupportedCategoryCounts;
         final InstalledModCatalogService modCatalog;
+        final List<EntityInfo> entities;
+        final Map<String, List<EntityInfo>> entitiesByNamespace;
+        final List<DimensionInfo> dimensions;
+        final ModpackIdentity modpackIdentity;
+        final List<ModSummary> modSummaries;
+        final String minecraftVersion;
+        final String loader;
 
         private IndexSnapshot(
                 long generation,
@@ -3394,7 +3823,12 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 int partialRecipeCount,
                 int unsupportedRecipeCount,
                 Map<String, Integer> unsupportedCategoryCounts,
-                InstalledModCatalogService modCatalog) {
+                InstalledModCatalogService modCatalog,
+                List<EntityInfo> entities,
+                Map<String, List<EntityInfo>> entitiesByNamespace,
+                List<DimensionInfo> dimensions,
+                ModpackIdentity modpackIdentity,
+                List<ModSummary> modSummaries) {
             this.generation = generation;
             this.indexReady = indexReady;
             this.capturedAtMs = capturedAtMs;
@@ -3424,6 +3858,20 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             this.unsupportedRecipeCount = unsupportedRecipeCount;
             this.unsupportedCategoryCounts = unsupportedCategoryCounts;
             this.modCatalog = modCatalog != null ? modCatalog : new InstalledModCatalogService();
+            this.entities = entities != null ? entities : List.of();
+            this.entitiesByNamespace = entitiesByNamespace != null ? entitiesByNamespace : Map.of();
+            this.dimensions = dimensions != null ? dimensions : List.of();
+            this.modpackIdentity = modpackIdentity != null ? modpackIdentity : ModpackIdentity.EMPTY;
+            this.modSummaries = modSummaries != null ? modSummaries : List.of();
+            String mcVer = "";
+            String ldr = "";
+            for (InstalledModMetadata mod : this.modCatalog.listInstalledMods()) {
+                if (mcVer.isEmpty() && !mod.minecraftVersion().isEmpty()) mcVer = mod.minecraftVersion();
+                if (ldr.isEmpty() && !mod.loader().isEmpty()) ldr = mod.loader();
+                if (!mcVer.isEmpty() && !ldr.isEmpty()) break;
+            }
+            this.minecraftVersion = mcVer;
+            this.loader = ldr;
         }
 
         private static int supportedCount(int val) {
@@ -3435,6 +3883,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         }
 
         static IndexSnapshot unready(long generation, String reason, InstalledModCatalogService preservedCatalog) {
+            InstalledModCatalogService safeCatalog =
+                    preservedCatalog != null ? preservedCatalog : new InstalledModCatalogService();
+            List<ModSummary> unreadySummaries = buildModSummaries(
+                    safeCatalog.listInstalledMods(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
             return new IndexSnapshot(
                     generation,
                     false,
@@ -3464,7 +3916,12 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     0,
                     0,
                     Map.of(),
-                    preservedCatalog);
+                    safeCatalog,
+                    List.of(),
+                    Map.of(),
+                    List.of(),
+                    ModpackIdentity.EMPTY,
+                    unreadySummaries);
         }
 
         DataFreshness baseFreshness() {

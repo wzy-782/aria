@@ -141,6 +141,13 @@ public final class ObjectTargetingResolver {
             "(请问|告诉我|这个|那个|这|那|是|属于|出自|来自|哪个|什么|模组|mod|的|叫|名字|吗|呢|？|\\?)");
 
     private static final Pattern EN_HELD_WORD_PATTERN = Pattern.compile("\\bheld\\b");
+    private static final Pattern EN_DEICTIC_THIS_PATTERN = Pattern.compile(
+            "\\bthis\\b(?!\\s+(?:modpacks?|mod\\s+packs?|pack|world|dimension)\\b)");
+    private static final Pattern EN_DEICTIC_IT_PATTERN = Pattern.compile("\\bit\\b");
+    private static final Pattern EN_MOD_OWNERSHIP_PATTERN = Pattern.compile(
+            "\\b(?:from\\s+)?(?:which|what)\\s+mod\\b(?!\\s+packs?\\b)|\\bfrom\\s+a\\s+mod\\b");
+    private static final Pattern ZH_MOD_OWNERSHIP_PATTERN = Pattern.compile(
+            "哪个(?:模组|mod)(?!包)|(?<!有)(?<!装了)(?<!加了)(?<!包含)(?<!玩)什么(?:模组|mod)(?!包)");
 
     private static final Set<String> OWNERSHIP_STOPWORDS = Set.of(
             "this", "that", "it", "item", "block", "creature", "mob", "entity", "mod",
@@ -170,18 +177,23 @@ public final class ObjectTargetingResolver {
         boolean hasHandAnchor = hasHandAnchor(lower);
         boolean hasExplicitSightAnchor = hasExplicitSightAnchor(lower);
         boolean hasDistalThat = hasDistalThatCue(lower);
+        boolean locationQuestion = !hasHandAnchor && QuestionAnalyzer.isLocationPlaceQuestion(lower);
+        boolean modpackOverview = !hasHandAnchor && !hasExplicitSightAnchor
+                && QuestionAnalyzer.isModpackOverviewQuestion(lower);
         boolean hasAnyDeictic = base.deicticReference()
                 || hasHandAnchor
                 || hasExplicitSightAnchor
                 || hasDistalThat
-                || containsAny(lower, "this", "it", "这个", "这东西", "这是", "这件", "这把", "这套", "这只", "这台", "它");
+                || EN_DEICTIC_THIS_PATTERN.matcher(lower).find()
+                || (!modpackOverview && !locationQuestion && EN_DEICTIC_IT_PATTERN.matcher(lower).find())
+                || (!modpackOverview && containsAny(lower, "这个", "这东西", "这是", "这件", "这把", "这套", "这只", "这台", "它"));
 
-        boolean locationQuestion = !hasHandAnchor && QuestionAnalyzer.isLocationPlaceQuestion(lower);
         PerceivedObjectKind expectedKind = detectExpectedKind(lower, hasHandAnchor, hasExplicitSightAnchor);
         boolean asksIdentify = (!locationQuestion || expectedKind != PerceivedObjectKind.UNKNOWN)
                 && hasIdentifyCue(clean, lower, hasAnyDeictic, hasNearbyLocationCue(lower), expectedKind, knowledgePort);
 
-        if (locationQuestion && !asksModOwnership && !asksBehavior && expectedKind == PerceivedObjectKind.UNKNOWN) {
+        if ((locationQuestion || (modpackOverview && !asksUses && !isReservedNonTargetingKind(base.kind())))
+                && !asksModOwnership && !asksBehavior && expectedKind == PerceivedObjectKind.UNKNOWN) {
             return new TargetingAnalysis(
                     TargetingIntent.NON_TARGETING,
                     TargetingScope.NONE,
@@ -769,13 +781,13 @@ public final class ObjectTargetingResolver {
     }
 
     private static boolean hasModOwnershipCue(String lower) {
-        return containsAny(
-                lower,
-                "which mod", "what mod", "from which mod", "from what mod", "from a mod",
-                "belongs to a mod", "belongs to which mod", "come from", "comes from",
-                "mod is this", "mod is that", "mod does", "mod adds", "added by",
-                "哪个模组", "什么模组", "哪个mod", "什么mod", "出自哪个", "属于哪个", "来自哪个",
-                "属于什么模组", "属于什么mod");
+        return EN_MOD_OWNERSHIP_PATTERN.matcher(lower).find()
+                || ZH_MOD_OWNERSHIP_PATTERN.matcher(lower).find()
+                || containsAny(
+                        lower,
+                        "belongs to a mod", "belongs to which mod", "come from", "comes from",
+                        "mod is this", "mod is that", "mod does", "mod adds", "added by",
+                        "出自哪个", "属于哪个", "来自哪个", "属于什么模组", "属于什么mod");
     }
 
     private static boolean hasEntityBehaviorCue(String lower) {
@@ -803,6 +815,7 @@ public final class ObjectTargetingResolver {
         return containsAny(
                 lower,
                 "what can i do with", "what can this do", "what does this do",
+                "what can it do", "what does it do",
                 "how do i use", "how to use", "purpose of", "used for", "use for", "uses of",
                 "有什么用", "有何用", "用来干嘛", "用来干什么", "干嘛用", "干什么用", "干嘛的",
                 "用途", "怎么用", "如何使用", "能做什么", "可以做什么", "能干嘛");

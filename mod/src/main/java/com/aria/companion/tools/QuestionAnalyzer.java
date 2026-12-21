@@ -1,6 +1,7 @@
 package com.aria.companion.tools;
 
 import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ModpackInspectionPort;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,25 @@ final class QuestionAnalyzer {
     // Word boundary avoids matching "this villager" as a village location query.
     private static final Pattern EN_THIS_VILLAGE_PATTERN = Pattern.compile("\\bthis village\\b");
 
+    private static final Pattern EN_MODPACK_OVERVIEW_PATTERN = Pattern.compile(
+            "\\b(?:modpacks?|mod\\s+packs?|what\\s+mods|which\\s+mods|what\\s+are\\s+the\\s+mods|"
+                    + "mods\\s+(?:are\\s+)?(?:in|installed|loaded)|installed\\s+mods|list\\s+(?:of\\s+)?(?:the\\s+)?mods|"
+                    + "this\\s+pack|what\\s+dimensions|which\\s+dimensions|dimensions\\s+(?:are\\s+)?in)\\b");
+
+    private static final Pattern EN_SINGULAR_MOD_QUESTION = Pattern.compile(
+            "\\b(?:which|what)\\s+mod\\b(?!\\s+packs?\\b)");
+
+    private static final Pattern ZH_CREATURE_ACQUIRE_PATTERN = Pattern.compile(
+            "(?:想要|想养|想抓|想找|想驯服|想弄|想得到|想获得|怎么得到|怎么获得|如何得到|如何获得)"
+                    + "\\s*[一两几\\d]+\\s*[只条头匹]\\s*([\\p{IsHan}a-z0-9_ ]{1,24}?)"
+                    + "(?:该?怎么做|怎么办|呢|吗|[?？!！。，,]|$)");
+
+    private static final Pattern ZH_CREATURE_VERB_PATTERN = Pattern.compile(
+            "(?:想养|想抓|想驯服)[^，,。！？!?]{1,24}(?:该?怎么做|怎么办)");
+
+    private static final Pattern EN_GET_PATTERN = Pattern.compile(
+            "\\bhow\\s+(?:do\\s+i|to)\\s+get\\s+(?:(?:a|an|some)\\s+)?([a-z0-9_ -]{2,40}?)\\s*(?:[?!.,]|$)");
+
     private static final Pattern CLAUSE_SPLIT_PATTERN = Pattern.compile("[，,；;。!！?？]+");
 
     private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
@@ -43,10 +63,10 @@ final class QuestionAnalyzer {
             "(?:能不能做|能做(?=[^，,。！？!?\\s]{0,48}(?:吗|么|不|[？?])))(?!的|点|些|什么|啥|哪)");
 
     private static final Pattern ZH_PHRASE_PATTERN = Pattern.compile(
-            "(请问|帮我|告诉我|我目前|我现在|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
+            "(请问|帮我|告诉我|我目前|我现在|我想要|想要|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
                     + "手里|手上|手中|手头|主手|拿的是|拿的|拿着|拿了|这是|"
                     + "这个东西|这东西|那个东西|"
-                    + "武器装备|防具装备|玩意儿|玩意|物件|一件|一把|一套|这件|这把|这套|那件|那把|那套|这个|那个|它|"
+                    + "武器装备|防具装备|玩意儿|玩意|物件|一件|一把|一套|一只|一条|一头|一匹|这件|这把|这套|那件|那把|那套|这个|那个|它|"
                     + "(?<![\\p{IsHan}])(?:物品|装备|防具|武器|工具|道具|衣服)(?![\\p{IsHan}])|"
                     + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|能做啥|可以做什么|能合成什么|能不能做|能做|怎么用|如何使用|"
                     + "怎么合成|怎么做|怎么造|怎么加工|如何合成|如何制作|如何加工|合成表|配方|制作方法|"
@@ -87,12 +107,18 @@ final class QuestionAnalyzer {
                 "used for", "use for", "uses of", "what can i make with", "what can i craft with",
                 "有什么用", "用来干嘛", "干嘛用", "干什么用", "用途", "能做什么", "能做啥", "能合成什么", "可以做什么");
         boolean hasHandAnchor = detectHandAnchor(lower);
+        boolean modpackOverview = !hasHandAnchor && isModpackOverviewQuestion(lower);
+        boolean creatureAcquire = !hasHandAnchor && isCreatureAcquisitionQuestion(lower, knowledgePort);
         boolean deictic = hasHandAnchor || containsAny(
                 lower,
                 "this", "that", "这个", "这东西", "这是", "这件", "这把", "这套", "玩意", "物件");
 
-        QuestionAnalysis.QueryKind kind = classifyKind(lower, asksUsesToo, hasHandAnchor);
-        String explicitSubject = extractSubject(clean, lower, kind, hasHandAnchor, knowledgePort);
+        QuestionAnalysis.QueryKind kind = classifyKind(lower, asksUsesToo, hasHandAnchor, modpackOverview, creatureAcquire);
+        if (modpackOverview && kind == QuestionAnalysis.QueryKind.GENERAL_MODPACK) {
+            deictic = false;
+        }
+        String explicitSubject = extractSubject(
+                clean, lower, kind, hasHandAnchor, modpackOverview, creatureAcquire, knowledgePort);
         return new QuestionAnalysis(kind, explicitSubject, deictic, asksUsesToo, hasHandAnchor);
     }
 
@@ -104,7 +130,11 @@ final class QuestionAnalyzer {
     }
 
     private static QuestionAnalysis.QueryKind classifyKind(
-            String lower, boolean asksUsesToo, boolean hasHandAnchor) {
+            String lower,
+            boolean asksUsesToo,
+            boolean hasHandAnchor,
+            boolean modpackOverview,
+            boolean creatureAcquire) {
         boolean mentionsContainer = containsAny(
                 lower,
                 "this chest", "in the chest", "this container", "in this chest", "in this barrel",
@@ -163,7 +193,7 @@ final class QuestionAnalyzer {
         if (asksCount || (containsAny(lower, "do i have") && !containsAny(lower, "do i have enough"))) {
             return QuestionAnalysis.QueryKind.ITEM_COUNT;
         }
-        if (containsAny(
+        if (!creatureAcquire && containsAny(
                 lower,
                 "how do i craft", "how to craft", "how do i make", "how to make",
                 "how do i process", "how to process", "how do i get", "how to get",
@@ -187,7 +217,7 @@ final class QuestionAnalyzer {
                 "地方", "群系", "生物群系", "区域", "维度", "世界", "结构", "建筑", "村子", "村庄",
                 "place", "biome", "area", "region", "dimension", "world", "structure", "building")
                 || isLocationPlaceQuestion(lower));
-        if (!locationWord && containsAny(
+        if (!locationWord && !modpackOverview && containsAny(
                 lower,
                 "what is this", "这是什么", "这个是什么", "这是啥", "这个是啥", "手里是什么", "手里是啥", "手上是啥")) {
             return QuestionAnalysis.QueryKind.HELD_ITEM;
@@ -218,15 +248,98 @@ final class QuestionAnalyzer {
                 || EN_THIS_VILLAGE_PATTERN.matcher(lower).find();
     }
 
+    static boolean isModpackOverviewQuestion(String lower) {
+        if (lower == null || lower.isBlank()) {
+            return false;
+        }
+        if (EN_SINGULAR_MOD_QUESTION.matcher(lower).find() || containsAny(
+                lower,
+                "this item", "that item", "this block", "that block",
+                "this creature", "that creature", "this mob", "this entity", "this machine",
+                "这个物品", "这件物品", "这个方块", "这个生物", "这只", "这台机器",
+                "come from", "comes from", "added by", "mod adds",
+                "is this from", "is that from", "is it from")) {
+            return false;
+        }
+        return EN_MODPACK_OVERVIEW_PATTERN.matcher(lower).find() || containsAny(
+                lower,
+                "整合包", "模组包", "有哪些模组", "有什么模组", "装了什么模组", "装了哪些模组",
+                "有哪些mod", "有什么mod", "装了什么mod", "装了哪些mod", "有哪些维度", "有什么维度");
+    }
+
+    private static boolean isCreatureAcquisitionQuestion(String lower, ModpackKnowledgePort knowledgePort) {
+        if (containsAny(
+                lower,
+                "how do i craft", "how to craft", "how do i process", "how to process",
+                "recipe for", "recipe of",
+                "怎么合成", "如何合成", "如何制作", "怎么加工", "如何加工", "怎么造", "合成表", "配方")) {
+            return false;
+        }
+        Matcher zh = ZH_CREATURE_ACQUIRE_PATTERN.matcher(lower);
+        if (zh.find()) {
+            String target = zh.group(1).trim();
+            if (!target.isEmpty() && matchesRegisteredItem(target, knowledgePort, 880)
+                    && !isRegisteredLivingEntity(target, knowledgePort)) {
+                return false;
+            }
+            return true;
+        }
+        if (ZH_CREATURE_VERB_PATTERN.matcher(lower).find()) {
+            return true;
+        }
+        Matcher en = EN_GET_PATTERN.matcher(lower);
+        if (en.find()) {
+            String target = en.group(1).trim();
+            return !target.isEmpty()
+                    && isRegisteredLivingEntity(target, knowledgePort)
+                    && !matchesRegisteredItem(target, knowledgePort, 880);
+        }
+        return false;
+    }
+
+    private static boolean isRegisteredLivingEntity(String target, ModpackKnowledgePort knowledgePort) {
+        if (knowledgePort == null || target == null || target.isBlank()) {
+            return false;
+        }
+        ModpackInspectionPort.Page<ModpackInspectionPort.EntityInfo> page =
+                knowledgePort.searchEntities(target, "", 0, 5);
+        if (page == null || page.items().isEmpty()) {
+            return false;
+        }
+        String q = target.trim().toLowerCase(Locale.ROOT);
+        String qSpaced = q.replace('_', ' ');
+        for (ModpackInspectionPort.EntityInfo entity : page.items()) {
+            if ("MISC".equals(entity.category()) || (entity.category().isEmpty() && entity.maxHealth() == null)) {
+                continue;
+            }
+            String id = entity.entityId();
+            int colon = id.indexOf(':');
+            String path = colon >= 0 ? id.substring(colon + 1) : id;
+            String pathSpaced = path.replace('_', ' ');
+            String disp = entity.displayName().toLowerCase(Locale.ROOT);
+            String en = LocalGuideIndex.englishName(id, "ENTITY").toLowerCase(Locale.ROOT);
+            String zh = LocalGuideIndex.chineseName(id, "ENTITY").toLowerCase(Locale.ROOT);
+            if (id.equals(q) || path.equals(q) || pathSpaced.equals(qSpaced)
+                    || (!disp.isEmpty() && (disp.equals(q) || disp.equals(qSpaced)))
+                    || (!en.isEmpty() && (en.equals(q) || en.equals(qSpaced)))
+                    || (!zh.isEmpty() && (zh.equals(q) || zh.equals(qSpaced)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String extractSubject(
             String clean,
             String lower,
             QuestionAnalysis.QueryKind kind,
             boolean hasHandAnchor,
+            boolean modpackOverview,
+            boolean creatureAcquire,
             ModpackKnowledgePort knowledgePort) {
         if (!hasHandAnchor
                 && kind == QuestionAnalysis.QueryKind.GENERAL_MODPACK
-                && isLocationPlaceQuestion(lower)) {
+                && (isLocationPlaceQuestion(lower) || modpackOverview || creatureAcquire)) {
             Matcher idMatcher = EXPLICIT_RESOURCE_PATTERN.matcher(lower);
             return idMatcher.find() ? idMatcher.group(1) : "";
         }
