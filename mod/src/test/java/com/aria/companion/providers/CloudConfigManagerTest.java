@@ -317,8 +317,8 @@ class CloudConfigManagerTest {
                 """, StandardCharsets.UTF_8);
 
         manager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, omittedPath);
-        assertEquals(45_000, manager.currentConfig().timeoutMs());
-        assertEquals(2_048, manager.currentConfig().maxOutputTokens());
+        assertEquals(CloudProviderConfig.DEFAULT_TIMEOUT_MS, manager.currentConfig().timeoutMs());
+        assertEquals(CloudProviderConfig.DEFAULT_MAX_OUTPUT_TOKENS, manager.currentConfig().maxOutputTokens());
         assertEquals("gpt-6-luna", manager.currentConfig().modelId());
         manager.shutdown();
 

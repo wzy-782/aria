@@ -71,7 +71,10 @@ public final class PlanningOutputVerifier {
                     + "|(?:把|用|带上|拿上)[^，。！？]{1,20}(?:放|装|换|做|摆|试|去|查|敲|挖|开)"
                     + "|(?:找|拿|打|垒|搭|备|留|做)(?:[0-9]+|[一两二三四五六七八九十]+)[块棵把根格组颗座只份支]\\p{L}"
                     + "|(?:等|等到)[^。！？]{2,24}后再(?:去|做|用|开|试)\\p{L}{2,}"
-                    + "|(?i:\\b(?:check|equip|craft|open|gather|collect|place|build|mine)\\s+\\w+)");
+                    + "|(?i:\\b(?:check|equip|craft|open|gather|collect|place|build|mine|start|explore|try|use|head|make|pick|choose|visit|focus|tame|smelt|recommend|suggest)\\s+\\w+)");
+    private static final Pattern HONEST_UNKNOWN_PATTERN = Pattern.compile(
+            "我(?:还|暂时)?(?:不知道|不清楚|不确定|不能确定|不能确认)|暂不清楚|还不能确认|"
+                    + "(?i:\\b(?:i\\s+don['’]?t\\s+know|i['’]?m\\s+not\\s+sure|not\\s+sure\\s+yet|can['’]?t\\s+confirm)\\b)");
     private static final Pattern ACTOR_ATTRIBUTION_SUFFIX_PATTERN = Pattern.compile(
             "^(?:\\s*(?:建议|认为|提醒|提到|表示|说(?!明)|推荐)"
                     + "|(?i:\\s+(?:suggests?|suggested|says|said|recommends?|recommended|reminds?|reminded|thinks|thought)\\b))");
@@ -313,7 +316,8 @@ public final class PlanningOutputVerifier {
                 && "OPEN_ADVENTURE_PLANNING".equals(authoritative.planningIntent())
                 && !finalDialogue.endsWith("？") && !finalDialogue.endsWith("?");
         if ((proposing || needsClarification) && !fallbackTriggered && !dialogueSafetyFallback && !allowAuthoritativeAction
-                && !PresentationTextGuard.hasUnsupportedActionAssertion(finalDialogue)) {
+                && !PresentationTextGuard.hasUnsupportedActionAssertion(finalDialogue)
+                && !isSubstantivePlanningReply(finalDialogue, authoritative, request)) {
             String step = first == null ? authoritative.immediateVerifiableStep() : first.immediateVerifiableStep();
             if (!step.isBlank() && step.length() <= MAX_IMMEDIATE_STEP_CHARS
                     && !hasConcreteStep(finalDialogue, step, first, allowedObjectNames)) {
@@ -396,9 +400,30 @@ public final class PlanningOutputVerifier {
         return response;
     }
 
+    private static boolean isSubstantivePlanningReply(
+            String dialogue, PlanningTurnBundle authoritative, NativeTurnRequest request) {
+        if (!authoritative.toolHistory().isEmpty() || !authoritative.externalDocuments().isEmpty()) {
+            return true;
+        }
+        var toolCtx = request.toolContext();
+        if (toolCtx != null && (!toolCtx.toolHistory().isEmpty()
+                || !toolCtx.externalDocuments().isEmpty()
+                || toolCtx.hasUntrustedLocalData())) {
+            return true;
+        }
+        if (dialogue.length() > 80) {
+            return true;
+        }
+        if (dialogue.length() > 40 && dialogue.contains("1.") && dialogue.contains("2.")) {
+            return true;
+        }
+        return HONEST_UNKNOWN_PATTERN.matcher(dialogue).find();
+    }
+
     private static boolean hasConcreteStep(
             String dialogue, String step, PlannedRouteCandidate route, List<String> objectNames) {
-        if (dialogue.contains("还是") && (dialogue.contains("？") || dialogue.contains("?") || dialogue.contains("你定"))
+        if (dialogue.length() <= 60
+                && dialogue.contains("还是") && (dialogue.contains("？") || dialogue.contains("?") || dialogue.contains("你定"))
                 && !dialogue.contains(step)) {
             return false;
         }

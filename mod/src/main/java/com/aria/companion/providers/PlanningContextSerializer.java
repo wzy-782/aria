@@ -1,5 +1,6 @@
 package com.aria.companion.providers;
 
+import static com.aria.companion.providers.CloudTextSanitizer.sanitizeMultiline;
 import static com.aria.companion.providers.CloudTextSanitizer.sanitizeSingleLine;
 
 import com.aria.companion.protocol.ExternalDocumentEvidence;
@@ -19,6 +20,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Bounded JSON serializer for {@link PlanningTurnBundle} planning contexts within the configured
@@ -35,17 +37,23 @@ final class PlanningContextSerializer {
     private PlanningContextSerializer() {}
 
     static JsonObject serializeBoundedPlanningContext(PlanningTurnBundle planning) {
+        return serializeBoundedPlanningContext(planning, Set.of());
+    }
+
+    static JsonObject serializeBoundedPlanningContext(
+            PlanningTurnBundle planning, Set<String> nativeReplayedCallIds) {
+        Set<String> replayed = nativeReplayedCallIds == null ? Set.of() : nativeReplayedCallIds;
         int byteCap = Math.min(MAX_PLANNING_CONTEXT_BYTES, planning.budget().maxContextBytes());
-        JsonObject full = serializePlanningContext(planning, 0);
+        JsonObject full = serializePlanningContext(planning, 0, replayed);
         if (utf8ByteLength(full) <= byteCap) {
             return full;
         }
-        JsonObject compact = serializePlanningContext(planning, 1);
+        JsonObject compact = serializePlanningContext(planning, 1, replayed);
         compact.addProperty("budget_trimmed", true);
         if (utf8ByteLength(compact) <= byteCap) {
             return compact;
         }
-        JsonObject minimal = serializePlanningContext(planning, 2);
+        JsonObject minimal = serializePlanningContext(planning, 2, replayed);
         minimal.addProperty("budget_trimmed", true);
         if (utf8ByteLength(minimal) <= byteCap) {
             return minimal;
@@ -53,7 +61,8 @@ final class PlanningContextSerializer {
         return trimPlanningContextToByteCap(minimal, byteCap);
     }
 
-    private static JsonObject serializePlanningContext(PlanningTurnBundle planning, int tier) {
+    private static JsonObject serializePlanningContext(
+            PlanningTurnBundle planning, int tier, Set<String> nativeReplayedCallIds) {
         // tier 0 = full bounded, tier 1 = compact, tier 2 = minimal
         JsonObject root = new JsonObject();
         root.addProperty("open_ended_planning", true);
@@ -117,7 +126,7 @@ final class PlanningContextSerializer {
 
         if (!planning.externalDocuments().isEmpty()) {
             JsonArray docs = new JsonArray();
-            int cap = tier == 0 ? 4 : 2;
+            int cap = tier == 0 ? 6 : 2;
             for (int i = 0; i < Math.min(cap, planning.externalDocuments().size()); i++) {
                 ExternalDocumentEvidence doc = planning.externalDocuments().get(i);
                 JsonObject dObj = new JsonObject();
@@ -144,7 +153,8 @@ final class PlanningContextSerializer {
                 if (doc.versionMismatchPossible()) {
                     dObj.addProperty("version_mismatch_possible", true);
                 }
-                dObj.addProperty("excerpt", sanitizeSingleLine(doc.excerpt(), tier == 0 ? 320 : 140));
+                int excerptCap = tier == 0 ? 1_200 : (tier == 1 ? 320 : 140);
+                dObj.addProperty("excerpt", sanitizeMultiline(doc.excerpt(), excerptCap));
                 docs.add(dObj);
             }
             root.add("external_documents", docs);
@@ -152,15 +162,21 @@ final class PlanningContextSerializer {
 
         if (!planning.toolHistory().isEmpty()) {
             JsonArray hist = new JsonArray();
-            int cap = tier == 0 ? 6 : 3;
+            int cap = tier == 0 ? 12 : (tier == 1 ? 6 : 3);
             for (int i = 0; i < Math.min(cap, planning.toolHistory().size()); i++) {
                 PlanningToolResult tr = planning.toolHistory().get(i);
                 JsonObject tObj = new JsonObject();
-                tObj.addProperty("call_id", sanitizeSingleLine(tr.callId(), 40));
+                tObj.addProperty("call_id", sanitizeSingleLine(tr.callId(), 128));
                 tObj.addProperty("tool_name", sanitizeSingleLine(tr.toolName(), 48));
                 tObj.addProperty("success", tr.success());
                 tObj.addProperty("status_code", sanitizeSingleLine(tr.statusCode(), 48));
-                tObj.addProperty("summary", sanitizeSingleLine(tr.summary(), tier == 0 ? 180 : 96));
+                // Full 8,000-char payloads for native tool rounds travel in role:"tool" messages.
+                if (nativeReplayedCallIds.contains(tr.callId())) {
+                    tObj.addProperty("summary", sanitizeSingleLine(tr.summary(), tier == 0 ? 180 : 96));
+                } else {
+                    int summaryCap = tier == 0 ? 1_200 : (tier == 1 ? 240 : 96);
+                    tObj.addProperty("summary", sanitizeMultiline(tr.effectiveContent(), summaryCap));
+                }
                 hist.add(tObj);
             }
             root.add("tool_history", hist);
@@ -310,7 +326,7 @@ final class PlanningContextSerializer {
                 obj.addProperty("source", sanitizeSingleLine(item.source(), 64));
             }
         }
-        obj.addProperty("summary", sanitizeSingleLine(item.summary(), tier == 0 ? 160 : (tier == 1 ? 96 : 64)));
+        obj.addProperty("summary", sanitizeMultiline(item.summary(), tier == 0 ? 480 : (tier == 1 ? 160 : 64)));
         obj.addProperty("untrusted", item.untrusted());
         if (!item.unknownReason().isEmpty()) {
             obj.addProperty("unknown_reason", sanitizeSingleLine(item.unknownReason(), 80));

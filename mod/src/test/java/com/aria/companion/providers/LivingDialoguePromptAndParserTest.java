@@ -445,8 +445,8 @@ class LivingDialoguePromptAndParserTest {
                     ? ConversationHistoryEntry.user("player", payloadText, i * 10L)
                     : ConversationHistoryEntry.assistant("Aria", payloadText, null, i * 10L));
         }
-        // Add a large current player_message so total without trimming exceeds 65,536 bytes
-        String bigQuestion = "CURRENT_TURN_" + "问".repeat(12_000); // ~36KB UTF-8
+        // Add a large current player_message so total without trimming exceeds MAX_REQUEST_BYTES (196,608)
+        String bigQuestion = "CURRENT_TURN_" + "问".repeat(55_000); // ~165KB UTF-8
         NativeTurnRequest oversizedReq = baseRequest("req-trim", bigQuestion)
                 .withConversationHistory(largeHistory);
         JsonObject trimmedRoot = CloudPromptAssembler.buildTurnRequestPayload(cfg, oversizedReq);
