@@ -158,7 +158,7 @@ public final class NearbyConeEntityCapture {
                     GenericObjectPerceptionCapture.captureTargetedEntity(candidate.entity(), effectiveLookup);
             if (baseSnap != null && baseSnap.isValidTarget()) {
                 String hint = buildNearbyInteractionHint(
-                        eyePos, fx, fz, candidate.entity(), candidate.distanceSqr(), baseSnap.registryId());
+                        eyePos, fx, fz, candidate.entity(), candidate.distanceSqr(), baseSnap);
                 out.add(withInteractionHint(baseSnap, hint));
                 if (out.size() >= MAX_ENTITIES) {
                     break;
@@ -195,14 +195,22 @@ public final class NearbyConeEntityCapture {
             double fz,
             Entity entity,
             double distanceSqr,
-            String registryId) {
+            PerceivedObjectSnapshot snapshot) {
         String direction = computeHorizontalSector8(eyePos, fx, fz, entity.getX(), entity.getZ());
         long approxBlocks = Math.max(1L, Math.round(Math.sqrt(Math.max(0.0D, distanceSqr))));
-        String appearance = resolveVanillaAppearanceHint(entity, registryId);
+        String appearance = resolveVanillaAppearanceHint(entity, snapshot.registryId());
         StringBuilder sb = new StringBuilder(48);
         sb.append(direction).append("，约 ").append(approxBlocks).append(" 格");
         if (!appearance.isEmpty()) {
             sb.append("，外观：").append(appearance);
+        }
+        String interaction = snapshot.interactionHint();
+        if (interaction.contains("tamable") || interaction.contains("variant=") || interaction.contains("container_entity")) {
+            int variant = interaction.indexOf(", variant=");
+            if (variant >= 0 && sb.length() + 1 + interaction.length() > MAX_INTERACTION_HINT_CHARS) {
+                interaction = interaction.substring(0, variant); // Never report a truncated key as another variant.
+            }
+            sb.append("，").append(interaction);
         }
         try {
             return SnapshotCapture.sanitizeUntrustedInline(sb.toString(), MAX_INTERACTION_HINT_CHARS);

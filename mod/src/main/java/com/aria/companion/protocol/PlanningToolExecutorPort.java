@@ -52,12 +52,29 @@ public interface PlanningToolExecutorPort {
             PlanningTurnBundle currentPlanning,
             int toolCallsUsedSoFar,
             int externalRetrievalsUsedSoFar,
-            PlanningLoopConfig config) {
+            PlanningLoopConfig config,
+            List<PerceivedObjectSnapshot> nearbyEntities) {
+
+        public ExecutionContext(
+                SessionContext session,
+                TurnGameContextCapture gameContext,
+                KnowledgeEvidenceBundle knowledgeBundle,
+                PlanningTurnBundle currentPlanning,
+                int toolCallsUsedSoFar,
+                int externalRetrievalsUsedSoFar,
+                PlanningLoopConfig config) {
+            this(session, gameContext, knowledgeBundle, currentPlanning, toolCallsUsedSoFar,
+                    externalRetrievalsUsedSoFar, config, List.of());
+        }
 
         public ExecutionContext {
             toolCallsUsedSoFar = Math.max(0, toolCallsUsedSoFar);
             externalRetrievalsUsedSoFar = Math.max(0, externalRetrievalsUsedSoFar);
             config = config == null ? PlanningLoopConfig.defaults() : config;
+            nearbyEntities = nearbyEntities == null ? List.of() : nearbyEntities.stream()
+                    .limit(NativeTurnRequest.MAX_NEARBY_ENTITIES_IN_VIEW)
+                    .filter(s -> s != null && s.objectKind() == PerceivedObjectKind.ENTITY && s.isValidTarget())
+                    .toList();
         }
     }
 

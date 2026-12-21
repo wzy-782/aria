@@ -88,6 +88,7 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -304,6 +305,57 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         }
         knowledgeServices.clear();
         ActiveCompanionRegistry.clearAll();
+    }
+
+    @Test
+    void nearbyCaptureKeepsTamingStateAndOnlyBarePublicVariantKeys() {
+        StubLevel level = new StubLevel(registries);
+        level.setChunkLoaded(0, 0, true);
+        Cow viewer = new Cow(EntityType.COW, level);
+        viewer.setPos(2.5D, 64.0D, 8.5D);
+        Wolf wolf = new Wolf(EntityType.WOLF, level);
+        wolf.setPos(4.5D, 64.0D, 8.5D);
+        level.addEntity(wolf);
+        String variantKey = "astral_fauna.star_calf_breed.silver$spotted";
+        Cow calf = new Cow(starCalfType, level) {
+            @Override
+            protected Component getTypeName() {
+                return Component.translatable(variantKey);
+            }
+        };
+        calf.setPos(6.5D, 64.0D, 8.5D);
+        level.addEntity(calf);
+        List<PerceivedObjectSnapshot> nearby = NearbyConeEntityCapture.capture(level, viewer, null);
+        assertEquals(2, nearby.size());
+        assertTrue(nearby.getFirst().interactionHint().contains("tamable(untamed)"));
+        assertTrue(nearby.getFirst().interactionHint().contains("格"));
+        assertTrue(nearby.getLast().interactionHint().contains(variantKey));
+        assertFalse(nearby.getLast().displayName().contains(variantKey));
+        assertFalse(nearby.getLast().translationKey().contains(variantKey));
+        assertEquals(PerceivedObjectSnapshot.AGGRESSION_UNKNOWN, nearby.getLast().behaviorOrAggressionState());
+        wolf.setTame(true, false);
+        wolf.setTarget(calf);
+        assertTrue(GenericObjectPerceptionCapture.captureTargetedEntity(wolf).interactionHint().contains("tamable(tamed)"));
+
+        calf.setCustomName(Component.translatable("astral_fauna.star_calf_breed.secret"));
+        PerceivedObjectSnapshot renamed = GenericObjectPerceptionCapture.captureTargetedEntity(calf);
+        assertFalse(renamed.interactionHint().contains("variant="));
+        assertFalse(renamed.toString().contains("secret"));
+        for (Component unsafe : List.of(Component.literal("secret"), Component.translatable("other.secret"),
+                Component.translatable(variantKey, "secret"), Component.translatable(variantKey).append("secret"),
+                Component.translatable("astral_fauna.star_calf.12345678-1234-1234-1234-123456789012"),
+                Component.translatable("astral_fauna.star_calf_secret"),
+                Component.translatableWithFallback(variantKey, "secret"))) {
+            Cow unsafeName = new Cow(starCalfType, level) {
+                @Override
+                protected Component getTypeName() {
+                    return unsafe;
+                }
+            };
+            PerceivedObjectSnapshot snapshot = GenericObjectPerceptionCapture.captureTargetedEntity(unsafeName);
+            assertFalse(snapshot.interactionHint().contains("variant="));
+            assertFalse(snapshot.toString().contains("secret"));
+        }
     }
 
     @Test

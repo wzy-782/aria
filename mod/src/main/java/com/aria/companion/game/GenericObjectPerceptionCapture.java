@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -28,6 +29,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -90,6 +92,8 @@ public final class GenericObjectPerceptionCapture {
     private static final int MAX_TAGS = 32;
     private static final int MAX_TOOLTIPS = 8;
     private static final int MAX_BLOCK_STATES = 16;
+    private static final Pattern VARIANT_KEY = Pattern.compile("[a-z0-9_.-]+(?:[$][a-z0-9_.-]+)?");
+    private static final Pattern UUID_IN_KEY = Pattern.compile("[a-f0-9]{8}(?:-?[a-f0-9]{4}){3}-?[a-f0-9]{12}");
 
     /**
      * Query key passed to an injected ownership resolution delegate.
@@ -464,7 +468,11 @@ public final class GenericObjectPerceptionCapture {
         }
 
         String aggressionState = classifyEntityBehaviorOrAggression(entity);
-        String interactionHint = buildEntityInteractionHint(entity, aggressionState);
+        String interactionHint = buildEntityInteractionHint(entity);
+        String variant = publicVariant(entity, key, translationKey);
+        if (!variant.isEmpty()) {
+            interactionHint += ", variant=" + variant;
+        }
 
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ENTITY,
@@ -544,7 +552,10 @@ public final class GenericObjectPerceptionCapture {
         if (entity instanceof Player || entity instanceof ArmorStand) {
             return PerceivedObjectSnapshot.AGGRESSION_UNKNOWN;
         }
-        return PerceivedObjectSnapshot.AGGRESSION_PASSIVE;
+        ResourceLocation type = safeEntityKey(entity);
+        return type != null && "minecraft".equals(type.getNamespace())
+                ? PerceivedObjectSnapshot.AGGRESSION_PASSIVE
+                : PerceivedObjectSnapshot.AGGRESSION_UNKNOWN;
     }
 
     // -------------------------------------------------------------------------
@@ -1116,6 +1127,36 @@ public final class GenericObjectPerceptionCapture {
         return fallback;
     }
 
+    // An unnamed entity's getName() delegates to the mod's protected getTypeName(). Only
+    // keep a bare, type-scoped localization key; never flatten arbitrary component text.
+    private static String publicVariant(Entity entity, ResourceLocation type, String baseKey) {
+        if (type == null || "minecraft".equals(type.getNamespace())) {
+            return "";
+        }
+        try {
+            if (entity.hasCustomName() || entity.getCustomName() != null) {
+                return "";
+            }
+            Component name = entity.getName();
+            if (!(name.getContents() instanceof TranslatableContents translation)
+                    || translation.getArgs().length != 0 || translation.getFallback() != null
+                    || !name.getSiblings().isEmpty()) {
+                return "";
+            }
+            String key = translation.getKey();
+            String prefix = type.getNamespace() + "." + type.getPath().replace('/', '.');
+            if (key.equals(baseKey) || key.length() > 64 || !VARIANT_KEY.matcher(key).matches()
+                    || UUID_IN_KEY.matcher(key).find() || key.endsWith(".")
+                    || !(key.startsWith(prefix + ".") || key.startsWith("entity." + prefix + ".")
+                            || key.startsWith(prefix + "_") && key.indexOf('.', prefix.length()) > 0)) {
+                return "";
+            }
+            return key;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private static String extractSafeEntityTranslationKey(Entity entity) {
         try {
             String key = entity.getType().getDescriptionId();
@@ -1342,12 +1383,14 @@ public final class GenericObjectPerceptionCapture {
         return hints.isEmpty() ? "" : SnapshotCapture.sanitizeUntrustedInline(String.join(", ", hints), 160);
     }
 
-    private static String buildEntityInteractionHint(Entity entity, String aggressionState) {
+    private static String buildEntityInteractionHint(Entity entity) {
         List<String> hints = new ArrayList<>();
-        if (entity instanceof TamableAnimal) {
-            hints.add(PerceivedObjectSnapshot.AGGRESSION_TAMED_OR_ALLY.equals(aggressionState)
-                    ? "tamable(tamed)"
-                    : "tamable(untamed)");
+        if (entity instanceof TamableAnimal tamable) {
+            try {
+                hints.add(tamable.isTame() ? "tamable(tamed)" : "tamable(untamed)");
+            } catch (Throwable ignored) {
+                hints.add("tamable");
+            }
         } else if (entity instanceof NeutralMob) {
             hints.add("neutral_mob");
         } else if (entity instanceof Enemy || safeMobCategory(entity) == MobCategory.MONSTER) {

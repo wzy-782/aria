@@ -40,6 +40,8 @@ import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
+import com.aria.companion.tools.NearbySubjectResolver;
+import com.aria.companion.tools.ObjectTargetingResolver;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -356,7 +358,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
         // 6. Execute reviewed read-only local tool
         PlanningToolResult result = switch (spec.name()) {
-            case PlanningToolRegistry.TOOL_INSPECT_TARGET -> executeInspectTarget(callId, request, context, nowMs);
+            case PlanningToolRegistry.TOOL_INSPECT_TARGET -> executeInspectTarget(callId, context, nowMs);
             case PlanningToolRegistry.TOOL_INSPECT_HELD_ITEM -> executeInspectHeldItem(callId, context, nowMs);
             case PlanningToolRegistry.TOOL_IDENTIFY_MOD -> executeIdentifyMod(callId, request, nowMs);
             case PlanningToolRegistry.TOOL_QUERY_INVENTORY -> executeQueryInventory(callId, request, context, nowMs);
@@ -387,8 +389,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     // Local Tool 1: inspect_target
     // =========================================================================
 
-    private PlanningToolResult executeInspectTarget(
-            String callId, PlanningToolRequest request, ExecutionContext context, long nowMs) {
+    private PlanningToolResult executeInspectTarget(String callId, ExecutionContext context, long nowMs) {
         TurnGameContextCapture gameCtx = context == null ? null : context.gameContext();
         KnowledgeEvidenceBundle bundle = context == null ? null : context.knowledgeBundle();
         if (gameCtx == null && (bundle == null || bundle.perceivedObjects().isEmpty())) {
@@ -404,8 +405,8 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     List.of("game_context_unavailable"));
         }
 
-        String focus = firstNonBlank(request.arg("focus"), request.arg("query"));
-        PerceivedObjectSnapshot target = selectTargetPerception(gameCtx, bundle, focus);
+        PerceivedObjectSnapshot target = selectTargetPerception(context);
+        boolean nearby = target != null && context.nearbyEntities().contains(target);
         long obsTs = (gameCtx != null && gameCtx.capturedAtMs() > 0L) ? gameCtx.capturedAtMs() : nowMs;
 
         if (target != null && target.isValidTarget()) {
@@ -456,7 +457,8 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             }
 
             StringBuilder summary = new StringBuilder();
-            summary.append("当前准星目标：").append(safeDisplay.isEmpty() ? target.registryId() : safeDisplay)
+            summary.append(nearby ? "附近可见对象：" : "当前准星目标：")
+                    .append(safeDisplay.isEmpty() ? target.registryId() : safeDisplay)
                     .append("（").append(target.registryId()).append("，类型=")
                     .append(target.objectKind().name());
             if (!owner.modId().isEmpty()) {
@@ -501,7 +503,9 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         }
 
         // Fallback to raw targetKind / targetId (still strictly omitting coordinates!)
-        if (gameCtx != null && !"none".equalsIgnoreCase(gameCtx.targetKind()) && !gameCtx.targetId().isBlank()) {
+        if (gameCtx != null && gameCtx.targetedObjectPerception() == null && NearbySubjectResolver.isCurrentSight(gameCtx)
+                && !"none".equalsIgnoreCase(gameCtx.targetKind()) && !gameCtx.targetId().isBlank()
+                && !ObjectTargetingResolver.isExcludedId(gameCtx.targetId())) {
             String targetId = gameCtx.targetId().toLowerCase(Locale.ROOT);
             ModOwnershipResolution owner = enrichOwnership(targetId, null);
             String safeName = sanitizeUntrustedSnippet(gameCtx.targetDisplayName()).text();
@@ -1949,7 +1953,6 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         String rawModId = firstNonBlank(request.arg("mod_id"), request.arg("mod"));
         String rawObjectId = firstNonBlank(request.arg("object_id"), request.arg("item"), request.arg("registry_id"));
         String rawQuery = firstNonBlank(request.arg("query"), request.arg("topic"), rawObjectId, rawModId);
-        String lookupHint = firstNonBlank(request.arg("lookup_hint"), request.arg("hint"), spec.name());
         int maxDocs = parseBoundedIntArg(
                 request.arg("max_docs"),
                 2,
@@ -1958,7 +1961,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
         // 1. Build privacy-scrubbed Team B ExternalKnowledgeLookupDescriptor when object/mod is specified
         ExternalKnowledgeLookupDescriptor descriptor = resolveLookupDescriptor(
-                rawObjectId, rawModId, lookupHint, context);
+                rawObjectId, rawModId, rawQuery, context);
 
         String resolvedModId = descriptor != null && !descriptor.modId().isEmpty()
                 ? descriptor.modId()
@@ -2208,12 +2211,12 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         // Exact observed player username if present in targeted entity
         if (context != null && context.gameContext() != null) {
             PerceivedObjectSnapshot target = context.gameContext().targetedObjectPerception();
-            if (target != null
-                    && target.objectKind() == PerceivedObjectKind.ENTITY
-                    && "minecraft:player".equals(target.registryId())
-                    && !target.displayName().isBlank()
-                    && !"Player".equalsIgnoreCase(target.displayName())) {
-                cleaned = stripExactLiteral(cleaned, target.displayName());
+            cleaned = stripPlayerName(cleaned, target);
+        }
+
+        if (context != null) {
+            for (PerceivedObjectSnapshot nearby : context.nearbyEntities()) {
+                cleaned = stripPlayerName(cleaned, nearby);
             }
         }
 
@@ -2345,6 +2348,14 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         return cleaned;
     }
 
+    private static String stripPlayerName(String text, PerceivedObjectSnapshot target) {
+        if (target == null || !"minecraft:player".equals(target.registryId()) || target.displayName().isBlank()) {
+            return text;
+        }
+        // Player names can be shorter than the minimum length for session identifiers.
+        return Pattern.compile(Pattern.quote(target.displayName()), Pattern.CASE_INSENSITIVE).matcher(text).replaceAll(" ");
+    }
+
     private static String stripExactLiteral(String text, String secretLiteral) {
         if (text == null || text.isEmpty() || secretLiteral == null) {
             return text;
@@ -2446,39 +2457,59 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     // =========================================================================
 
     private ExternalKnowledgeLookupDescriptor resolveLookupDescriptor(
-            String rawObjectId, String rawModId, String lookupHint, ExecutionContext context) {
+            String rawObjectId, String rawModId, String rawQuery, ExecutionContext context) {
         String normObj = rawObjectId == null ? "" : rawObjectId.trim().toLowerCase(Locale.ROOT);
         String normMod = rawModId == null ? "" : rawModId.trim().toLowerCase(Locale.ROOT);
 
         TurnGameContextCapture gameCtx = context == null ? null : context.gameContext();
         KnowledgeEvidenceBundle bundle = context == null ? null : context.knowledgeBundle();
 
-        // 1. Exact match on perceived target / held object
-        if (!normObj.isEmpty()) {
-            if (gameCtx != null && gameCtx.targetedObjectPerception() != null
-                    && normObj.equals(gameCtx.targetedObjectPerception().registryId())) {
-                Optional<ExternalKnowledgeLookupDescriptor> built =
-                        externalLookupPort.buildDescriptorForObject(gameCtx.targetedObjectPerception());
-                if (built.isPresent()) {
-                    return built.get();
+        // A query alone may inherit this turn's resolved subject, never a model-supplied
+        // name, an arbitrary nearby instance or an object from a different requested mod.
+        if (normObj.isEmpty() && rawQuery.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+            normObj = rawQuery;
+        }
+        if (normObj.isEmpty() && bundle != null && !bundle.resolvedSubjectId().isEmpty()
+                && bundle.dataFreshness().status() != EvidenceStatus.HISTORICAL_OBSERVATION) {
+            for (PerceivedObjectSnapshot observed : bundle.perceivedObjects()) {
+                if (!observed.registryId().equals(bundle.resolvedSubjectId())
+                        || !normMod.isEmpty() && !normMod.equals(observed.ownership().modId())
+                                && !normMod.equals(observed.namespace())) {
+                    continue;
                 }
+                if (observed.objectKind() == PerceivedObjectKind.ENTITY && !observed.equals(selectTargetPerception(context))) {
+                    continue;
+                }
+                return externalLookupPort.buildDescriptorForObject(observed).orElse(null);
+            }
+        }
+        if (!normObj.isEmpty() && !ObjectTargetingResolver.isExcludedId(normObj)) {
+            if (context != null) {
+                for (PerceivedObjectSnapshot nearby : context.nearbyEntities()) {
+                    // A documentation lookup identifies the species only. The descriptor
+                    // contains no position, health, interaction hint or instance identity.
+                    if (normObj.equals(nearby.registryId()) && NearbySubjectResolver.isCurrentEntity(nearby)) {
+                        return externalLookupPort.buildDescriptorForObject(nearby).orElse(null);
+                    }
+                }
+            }
+            PerceivedObjectSnapshot sight = gameCtx == null ? null : gameCtx.targetedObjectPerception();
+            if (sight != null && normObj.equals(sight.registryId()) && sight.isValidTarget()
+                    && NearbySubjectResolver.isCurrentSight(gameCtx)) {
+                return externalLookupPort.buildDescriptorForObject(sight).orElse(null);
             }
             if (gameCtx != null && gameCtx.heldItemPerception() != null
                     && normObj.equals(gameCtx.heldItemPerception().registryId())) {
-                Optional<ExternalKnowledgeLookupDescriptor> built =
-                        externalLookupPort.buildDescriptorForObject(gameCtx.heldItemPerception());
-                if (built.isPresent()) {
-                    return built.get();
-                }
+                return externalLookupPort.buildDescriptorForObject(gameCtx.heldItemPerception()).orElse(null);
             }
             if (bundle != null) {
                 for (PerceivedObjectSnapshot perceived : bundle.perceivedObjects()) {
-                    if (perceived != null && normObj.equals(perceived.registryId())) {
-                        Optional<ExternalKnowledgeLookupDescriptor> built =
-                                externalLookupPort.buildDescriptorForObject(perceived);
-                        if (built.isPresent()) {
-                            return built.get();
+                    if (normObj.equals(perceived.registryId()) && perceived.isValidTarget()) {
+                        if (perceived.objectKind() == PerceivedObjectKind.ENTITY
+                                && !NearbySubjectResolver.isCurrentEntity(perceived)) {
+                            return null;
                         }
+                        return externalLookupPort.buildDescriptorForObject(perceived).orElse(null);
                     }
                 }
                 for (ExternalKnowledgeLookupDescriptor existing : bundle.externalLookupDescriptors()) {
@@ -2487,46 +2518,17 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     }
                 }
             }
-            // Synthesize a minimal privacy-safe PerceivedObjectSnapshot from local registry + ownership
-            if (normObj.contains(":")) {
-                ModOwnershipResolution owner = enrichOwnership(normObj, null);
-                String display = "";
-                List<String> tags = List.of();
-                if (knowledgePort != null) {
-                    ModpackKnowledgePort.ItemLookupResult res = knowledgePort.inspectItem(normObj, 2);
-                    for (ItemIdentity item : res.items()) {
-                        if (item.itemId().equals(normObj)) {
-                            display = item.displayName();
-                            tags = item.tags();
-                            break;
-                        }
+            // A namespace:path from the model alone does not establish an item identity.
+            if (knowledgePort != null && normObj.contains(":")) {
+                for (ItemIdentity item : knowledgePort.inspectItem(normObj, 2).items()) {
+                    if (item.registered() && item.itemId().equals(normObj)) {
+                        PerceivedObjectSnapshot registered = new PerceivedObjectSnapshot(
+                                PerceivedObjectKind.ITEM, normObj, item.namespace(), item.displayName(),
+                                "", enrichOwnership(normObj, null), item.tags(),
+                                0, 0, 0, List.of(), Map.of(), "", "", null, null, "",
+                                EvidenceStatus.UNKNOWN, null, List.of());
+                        return externalLookupPort.buildDescriptorForObject(registered).orElse(null);
                     }
-                }
-                PerceivedObjectSnapshot synthetic = new PerceivedObjectSnapshot(
-                        PerceivedObjectKind.ITEM,
-                        normObj,
-                        extractNamespaceIfPresent(normObj),
-                        display.isEmpty() ? normObj : display,
-                        "",
-                        owner,
-                        tags,
-                        0,
-                        0,
-                        0,
-                        List.of(),
-                        Map.of(),
-                        "",
-                        "",
-                        null,
-                        null,
-                        "",
-                        EvidenceStatus.UNKNOWN,
-                        null,
-                        List.of());
-                Optional<ExternalKnowledgeLookupDescriptor> built =
-                        externalLookupPort.buildDescriptorForObject(synthetic);
-                if (built.isPresent()) {
-                    return built.get();
                 }
             }
         }
@@ -2546,16 +2548,10 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             }
             if (bundle != null) {
                 for (ExternalKnowledgeLookupDescriptor existing : bundle.externalLookupDescriptors()) {
-                    if (existing != null && targetMod.equals(existing.modId())) {
+                    if (existing != null && targetMod.equals(existing.modId()) && "MOD".equals(existing.objectType())) {
                         return existing;
                     }
                 }
-            }
-            // Minimal inferred mod metadata descriptor (no fabricated version!)
-            InstalledModMetadata minimal = InstalledModMetadata.minimal(targetMod, targetMod, "", "", "", false);
-            Optional<ExternalKnowledgeLookupDescriptor> built = externalLookupPort.buildDescriptorForMod(minimal);
-            if (built.isPresent()) {
-                return built.get();
             }
         }
 
@@ -2602,41 +2598,34 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         return existing == null ? ModOwnershipResolution.unknown("unattributed") : existing;
     }
 
-    private PerceivedObjectSnapshot selectTargetPerception(
-            TurnGameContextCapture gameCtx, KnowledgeEvidenceBundle bundle, String focus) {
-        if (gameCtx != null && gameCtx.targetedObjectPerception() != null
-                && gameCtx.targetedObjectPerception().isValidTarget()) {
-            return gameCtx.targetedObjectPerception();
+    private static PerceivedObjectSnapshot selectTargetPerception(ExecutionContext context) {
+        // A model's free-text focus cannot select an individual. Only the player's resolved
+        // nearby subject or an independently captured crosshair target can identify one.
+        if (!NearbySubjectResolver.isCurrentSight(context.gameContext())) {
+            return null;
         }
-        if (bundle != null && !bundle.perceivedObjects().isEmpty()) {
-            String focusLow = focus == null ? "" : focus.trim().toLowerCase(Locale.ROOT);
-            for (PerceivedObjectSnapshot snap : bundle.perceivedObjects()) {
-                if (snap == null || !snap.isValidTarget()) {
-                    continue;
-                }
-                if (!focusLow.isEmpty()
-                        && (snap.registryId().contains(focusLow)
-                        || snap.displayName().toLowerCase(Locale.ROOT).contains(focusLow))) {
-                    return snap;
-                }
-            }
-            for (PerceivedObjectSnapshot snap : bundle.perceivedObjects()) {
-                if (snap != null && snap.isValidTarget() && snap.objectKind() != PerceivedObjectKind.ITEM) {
-                    return snap;
-                }
-            }
-            for (PerceivedObjectSnapshot snap : bundle.perceivedObjects()) {
-                if (snap != null && snap.isValidTarget()) {
-                    return snap;
-                }
+        KnowledgeEvidenceBundle bundle = context.knowledgeBundle();
+        if (bundle != null && !bundle.resolvedSubjectId().isEmpty()) {
+            List<PerceivedObjectSnapshot> matches = context.nearbyEntities().stream()
+                    .filter(NearbySubjectResolver::isCurrentEntity)
+                    .filter(s -> s.registryId().equals(bundle.resolvedSubjectId())).toList();
+            if (matches.size() == 1 && bundle.perceivedObjects().contains(matches.getFirst())) {
+                return matches.getFirst();
             }
         }
-        return null;
+        PerceivedObjectSnapshot sight = context.gameContext() == null
+                ? null : context.gameContext().targetedObjectPerception();
+        if (sight != null && sight.objectKind() == PerceivedObjectKind.ENTITY
+                && !NearbySubjectResolver.isCurrentEntity(sight)) {
+            return null;
+        }
+        return sight;
     }
 
     private List<String> mergeTargetTags(PerceivedObjectSnapshot target) {
         LinkedHashSet<String> tags = new LinkedHashSet<>(target.tags());
-        if (tags.isEmpty() && knowledgePort != null && !target.registryId().isEmpty()) {
+        if (target.objectKind() != PerceivedObjectKind.ENTITY && tags.isEmpty()
+                && knowledgePort != null && !target.registryId().isEmpty()) {
             ModpackKnowledgePort.ItemLookupResult res = knowledgePort.inspectItem(target.registryId(), 2);
             for (ItemIdentity item : res.items()) {
                 if (item.itemId().equals(target.registryId())) {
@@ -2932,10 +2921,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         TurnGameContextCapture gameCtx = context == null ? null : context.gameContext();
         if (gameCtx != null) {
             sb.append("|ts=").append(gameCtx.capturedAtMs());
-            if (PlanningToolRegistry.TOOL_INSPECT_TARGET.equals(toolName)) {
-                PerceivedObjectSnapshot tp = gameCtx.targetedObjectPerception();
-                sb.append("|tgt=").append(tp != null ? tp.registryId() : gameCtx.targetId());
-            } else if (PlanningToolRegistry.TOOL_INSPECT_HELD_ITEM.equals(toolName)) {
+            if (PlanningToolRegistry.TOOL_INSPECT_HELD_ITEM.equals(toolName)) {
                 HeldItemSnapshot hi = gameCtx.mainHand().mainHandItem();
                 sb.append("|held=").append(gameCtx.mainHand().captureState().name())
                         .append(':').append(hi.itemId()).append(':').append(hi.count()).append(':').append(hi.damage());
@@ -3001,6 +2987,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     private static boolean shouldCacheLocalResult(PlanningToolResult result) {
         if (result == null
                 || !result.success()
+                || PlanningToolRegistry.TOOL_INSPECT_TARGET.equals(result.toolName())
                 || PlanningToolRegistry.STATUS_CANCELLED.equals(result.statusCode())) {
             return false;
         }

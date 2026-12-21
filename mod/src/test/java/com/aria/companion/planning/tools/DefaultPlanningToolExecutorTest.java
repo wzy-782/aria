@@ -29,6 +29,7 @@ import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.OwnershipConfidence;
 import com.aria.companion.protocol.PerceivedObjectKind;
@@ -50,6 +51,7 @@ import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
+import com.aria.companion.tools.NearbySubjectResolver;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1720,6 +1722,74 @@ class DefaultPlanningToolExecutorTest {
                 docId, "Aetherweave Docs", "https://docs.example.invalid/aetherweave/" + docId,
                 "Guide " + docId, "aetherweave", "1.4.2", "1.21.1",
                 excerpt, true, false, false, clockMs.get());
+    }
+
+    @Test
+    void nearbyIdentitySurvivesLookupAndOnlyTheResolvedSubjectScopesQueryOnlySearch() {
+        PerceivedObjectSnapshot mob = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ENTITY, "aetherweave:sky_whale", "aetherweave", "云鲸", "entity.aetherweave.sky_whale",
+                knowledgeService.resolveObjectOwnership("aetherweave:sky_whale", null), List.of(),
+                0, 0, 0, List.of(), Map.of(), "", "右前方，约 7 格", 9.0, 14.0, "UNKNOWN", EvidenceStatus.UNKNOWN, null, List.of());
+        MainHandCaptureResult hand = MainHandCaptureResult.empty("minecraft:overworld", clockMs.get());
+        TurnGameContextCapture game = TurnGameContextCapture.fromMainHand(hand);
+        ExecutionContext nearby = new ExecutionContext(SESSION, game, null, null, 0, 0, null, List.of(mob));
+        assertThrows(UnsupportedOperationException.class, () -> nearby.nearbyEntities().clear());
+        executor.executeTool(new PlanningToolRequest("near", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                Map.of("object_id", mob.registryId(), "query", "Sky Whale"), ""), nearby, CancellationToken.NONE);
+        RetrievalRequest first = fakeExternalPort.lastRequest().orElseThrow();
+        assertEquals("ENTITY", first.lookupDescriptorOrNull().objectType());
+        assertEquals(mob.registryId(), first.lookupDescriptorOrNull().registryId());
+        assertFalse(first.toString().contains(mob.interactionHint()));
+
+        var request = NativeTurnRequest.fromCapture("turn", SESSION, "这只云鲸是什么？", false, hand)
+                .withGameContext(game).withNearbyEntitiesInView(nearby.nearbyEntities());
+        var bundle = NearbySubjectResolver.resolve(request).knowledgeEvidence();
+        ExecutionContext selected = new ExecutionContext(SESSION, game, bundle, null, 0, 0, null, List.of(mob));
+        executor.executeTool(new PlanningToolRequest("search", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                Map.of("query", "How to tame a sky whale"), ""), selected, CancellationToken.NONE);
+        RetrievalRequest scoped = fakeExternalPort.lastRequest().orElseThrow();
+        assertEquals("aetherweave", scoped.lookupDescriptorOrNull().modId());
+        assertEquals("ENTITY", scoped.lookupDescriptorOrNull().objectType());
+        assertEquals(2, fakeExternalPort.callCount());
+        var inspect = new PlanningToolRequest("inspect", PlanningToolRegistry.TOOL_INSPECT_TARGET,
+                Map.of("focus", mob.displayName()), "");
+        assertEquals("NO_TARGET", executor.executeTool(inspect, nearby, CancellationToken.NONE).statusCode());
+        var inspected = executor.executeTool(inspect, selected, CancellationToken.NONE);
+        assertTrue(inspected.summary().contains("附近可见"));
+        assertFalse(inspected.summary().contains("准星"));
+        assertEquals("ENTITY", inspected.addedLocalEvidence().getFirst().data().get("object_kind"));
+        assertEquals("NO_TARGET", executor.executeTool(inspect, nearby, CancellationToken.NONE).statusCode());
+
+        var crowded = new ExecutionContext(SESSION, game, bundle, null, 0, 0, null, List.of(mob, mob));
+        assertEquals("NO_TARGET", executor.executeTool(inspect, crowded, CancellationToken.NONE).statusCode());
+        var gone = new ExecutionContext(SESSION, game, bundle, null, 0, 0, null);
+        assertEquals("NO_TARGET", executor.executeTool(inspect, gone, CancellationToken.NONE).statusCode());
+        executor.executeTool(new PlanningToolRequest("stale", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                Map.of("query", "How to tame a sky whale"), ""), gone, CancellationToken.NONE);
+        assertNull(fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull());
+
+        executor.executeTool(new PlanningToolRequest("invented", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                Map.of("object_id", "aetherweave:unobserved", "query", "not in registry"), ""), selected, CancellationToken.NONE);
+        assertEquals("MOD", fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull().objectType());
+        executor.executeTool(new PlanningToolRequest("other", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                Map.of("query", "another topic"), ""), nearby, CancellationToken.NONE);
+        assertNull(fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull());
+        executor.executeTool(new PlanningToolRequest("unknown", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                Map.of("object_id", "unseen:made_up", "query", "made up"), ""), selected, CancellationToken.NONE);
+        assertNull(fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull());
+    }
+
+    @Test
+    void playerNameIsNeitherAnIdentityNorAnOutboundQueryTerm() {
+        var player = new PerceivedObjectSnapshot(PerceivedObjectKind.ENTITY, "minecraft:player", "minecraft",
+                "Ann", "", null, List.of(), 0, 0, 0, List.of(), Map.of(), "", "", null, null, "",
+                EvidenceStatus.UNKNOWN, null, List.of());
+        var nearby = new ExecutionContext(SESSION, null, null, null, 0, 0, null, List.of(player));
+        executor.executeTool(new PlanningToolRequest("player", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                Map.of("object_id", "minecraft:player", "query", "Ann food"), ""), nearby, CancellationToken.NONE);
+        RetrievalRequest sent = fakeExternalPort.lastRequest().orElseThrow();
+        assertFalse(sent.toString().contains("Ann"));
+        assertTrue(sent.lookupDescriptorOrNull() == null || "MOD".equals(sent.lookupDescriptorOrNull().objectType()));
     }
 
     private static PerceivedObjectSnapshot altarPerception(PerceivedObjectKind kind, ModOwnershipResolution owner) {

@@ -6,6 +6,7 @@ import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.TurnGameContextCapture;
@@ -118,6 +119,9 @@ public final class ObjectTargetingResolver {
     private static final Pattern EXPLICIT_RESOURCE_PATTERN =
             Pattern.compile("(#[a-z0-9_.-]+:[a-z0-9_.-/]+|[a-z0-9_.-]+:[a-z0-9_.-/]+)");
 
+    private static final Pattern ZH_NAMED_OBJECT = Pattern.compile(
+            "这个([\\p{IsHan}a-z0-9_]{2,32}?)(?:怎么用|如何使用|有什么用|是什么|是啥)[啊呀呢吗?？!！。]*");
+
     private static final Pattern EN_ENTITY_BEHAVIOR_PATTERN = Pattern.compile(
             "(?i)\\b(?:is|are|will|does|do|can)\\s+(?:this|that|these|those|it|the)\\s+"
                     + "(?:(?:creature|mob|entity|monster|animal|beast|critter|npc|boss)\\s+)?"
@@ -144,6 +148,11 @@ public final class ObjectTargetingResolver {
             "这个", "那个", "这", "那", "东西", "物品", "方块", "生物", "怪物", "动物", "实体", "模组");
 
     private ObjectTargetingResolver() {}
+
+    public static boolean isExcludedId(String id) {
+        return "minecraft:player".equalsIgnoreCase(id) || "aria:companion".equalsIgnoreCase(id)
+                || "aria:aria_companion".equalsIgnoreCase(id);
+    }
 
     public static TargetingAnalysis analyze(String playerMessage) {
         return analyze(playerMessage, null);
@@ -229,6 +238,13 @@ public final class ObjectTargetingResolver {
         }
 
         String explicitSubject = extractExplicitTargetSubject(clean, lower, hasAnyDeictic, base, knowledgePort);
+        if (explicitSubject.isEmpty() && expectedKind == PerceivedObjectKind.UNKNOWN && !hasExplicitSightAnchor) {
+            // A demonstrative before a named topic is not an instruction to inspect the hand.
+            Matcher named = ZH_NAMED_OBJECT.matcher(lower);
+            if (named.matches() && !named.group(1).matches("东西|玩意儿?|物件|工具|道具|具体|到底|应该|究竟")) {
+                explicitSubject = named.group(1);
+            }
+        }
         TargetingScope scope = determineScope(
                 explicitSubject, hasHandAnchor, hasExplicitSightAnchor, hasDistalThat, hasAnyDeictic, expectedKind);
 
@@ -331,7 +347,8 @@ public final class ObjectTargetingResolver {
         }
 
         boolean heldValid = heldItemOrNull != null && heldItemOrNull.isValidTarget();
-        boolean sightValid = targetedObjectOrNull != null && targetedObjectOrNull.isValidTarget();
+        boolean sightValid = targetedObjectOrNull != null && targetedObjectOrNull.isValidTarget()
+                && !isExcludedId(targetedObjectOrNull.registryId());
 
         return switch (analysis.scope()) {
             case HAND_ONLY -> resolveHandOnly(analysis, heldItemOrNull, heldValid, mainHandUnknown);
@@ -845,13 +862,27 @@ public final class ObjectTargetingResolver {
         return false;
     }
 
+    static PerceivedObjectSnapshot currentHeldTarget(NativeTurnRequest request) {
+        TurnGameContextCapture context = request.gameContext();
+        HeldItemSnapshot item = context == null ? request.mainHandItem() : context.mainHand().mainHandItem();
+        if (item.empty()) {
+            return null;
+        }
+        PerceivedObjectSnapshot held = context == null ? null : context.heldItemPerception();
+        if (held != null && held.objectKind() == PerceivedObjectKind.ITEM && item.itemId().equals(held.registryId())) {
+            return held;
+        }
+        return synthesizeHeldSnapshot(item, null);
+    }
+
     private static PerceivedObjectSnapshot synthesizeHeldSnapshot(
             HeldItemSnapshot held, ModpackKnowledgePort knowledgePort) {
         String id = KnowledgeTextNormalizer.normalizeId(held.itemId());
         ModOwnershipResolution ownership = knowledgePort != null
                 ? knowledgePort.resolveObjectOwnership(id, "")
                 : ModOwnershipResolution.unknown("perception_snapshot_absent");
-        String canonicalName = resolveCanonicalItemDisplayName(id, held.displayName(), knowledgePort);
+        // Raw hand text may be an anvil name. Without an index only the registry ID is public.
+        String canonicalName = resolveCanonicalItemDisplayName(id, knowledgePort);
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ITEM,
                 id,
@@ -876,7 +907,7 @@ public final class ObjectTargetingResolver {
     }
 
     private static String resolveCanonicalItemDisplayName(
-            String normalizedId, String fallbackName, ModpackKnowledgePort knowledgePort) {
+            String normalizedId, ModpackKnowledgePort knowledgePort) {
         if (knowledgePort != null && !normalizedId.isEmpty()) {
             ModpackKnowledgePort.ItemLookupResult res = knowledgePort.inspectItem(normalizedId, 1);
             for (ItemIdentity item : res.items()) {
@@ -885,7 +916,7 @@ public final class ObjectTargetingResolver {
                 }
             }
         }
-        return fallbackName;
+        return normalizedId;
     }
 
     private static PerceivedObjectSnapshot synthesizeSightSnapshot(

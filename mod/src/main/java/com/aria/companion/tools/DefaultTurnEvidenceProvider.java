@@ -1552,7 +1552,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 target = sightFallback.primaryTarget();
             }
         }
-        if (target == null || !target.isValidTarget()) {
+        if (target == null || !target.isValidTarget() || ObjectTargetingResolver.isExcludedId(target.registryId())) {
             String primary = resolveUnavailableSightReason(target, ctx);
             acc.resolvedSubjectId = "";
             acc.unknownReasons.add(primary);
@@ -1960,7 +1960,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     }
 
     private PerceivedObjectSnapshot findLivePerceptionForId(TurnGameContextCapture ctx, String subjectId) {
-        if (ctx == null || subjectId == null || subjectId.isEmpty()) {
+        if (ctx == null || subjectId == null || subjectId.isEmpty() || ObjectTargetingResolver.isExcludedId(subjectId)) {
             return null;
         }
         if (ctx.heldItemPerception() != null
@@ -2069,6 +2069,31 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 unknowns);
     }
 
+    // Rebuild only the newly selected subject. The pre-history bundle may describe another
+    // object, including its recipes, inventory, and an obsolete request for clarification.
+    static KnowledgeEvidenceBundle conversationalSubject(
+            String kind, long capturedAtMs, List<PerceivedObjectSnapshot> candidates) {
+        EvidenceAccumulator acc = new EvidenceAccumulator(kind, capturedAtMs);
+        if (candidates.size() != 1) {
+            boolean ambiguous = !candidates.isEmpty();
+            String reason = ambiguous ? "target_reference_ambiguous" : "subject_not_visible_now";
+            acc.forceUnknown("object_perception", reason);
+            acc.unknownReasons.add(reason);
+            acc.contextNotices.add(ambiguous
+                    ? "当前有多个匹配的对象，请先问玩家指的是哪一个，或请玩家用准星对准。"
+                    : "这次没能确认所指的对象，请玩家重新对准或拿在手里，不要沿用上次的状态。");
+        } else {
+            PerceivedObjectSnapshot subject = candidates.getFirst();
+            acc.resolvedSubjectId = subject.registryId();
+            acc.addPerceivedObject(subject);
+            acc.markVerified(capturedAtMs, "object_perception");
+            addOwnershipAndObjectNotices(subject, null, acc);
+            new DefaultExternalKnowledgeLookupService().buildDescriptorForObject(subject, kind)
+                    .ifPresent(acc::addExternalLookup);
+        }
+        return acc.build();
+    }
+
     private static void addOwnershipAndObjectNotices(
             PerceivedObjectSnapshot snap,
             ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
@@ -2117,7 +2142,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                     case PerceivedObjectSnapshot.AGGRESSION_TAMED_OR_ALLY ->
                             "行为状态：已驯服或友方生物（TAMED_OR_ALLY）。";
                     case PerceivedObjectSnapshot.AGGRESSION_PASSIVE ->
-                            "行为状态：被动温和生物（PASSIVE）。";
+                            "行为标签：被动（PASSIVE），不保证靠近或互动安全。";
                     default -> "行为状态：攻击性或行为当前未知（UNKNOWN）。";
                 };
                 acc.contextNotices.add(truncateNotice(aggNotice));
