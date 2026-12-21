@@ -1561,6 +1561,7 @@ final class ModpackToolHandlers {
             String callId,
             ExecutionContext context,
             PlanningMemoryPort memoryPort,
+            com.aria.companion.protocol.ActiveCompanionPort activeCompanionPort,
             ExplorationObservationPort explorationPort,
             Predicate<ExplorationObservation> isPublicAndSafe,
             long nowMs) {
@@ -1581,6 +1582,12 @@ final class ModpackToolHandlers {
             String companionId = (currentPlanning != null && !currentPlanning.companionId().isBlank())
                     ? currentPlanning.companionId()
                     : "";
+            if (companionId.isEmpty() && activeCompanionPort != null) {
+                com.aria.companion.protocol.PlanningCompanionId activeId = activeCompanionPort.activeCompanion(session);
+                if (activeId != null) {
+                    companionId = activeId.id();
+                }
+            }
             PlanningMemoryPort.SavePlayerPlanningSnapshot snap = companionId.isEmpty()
                     ? memoryPort.loadSnapshot(session)
                     : memoryPort.loadSnapshot(session, companionId);

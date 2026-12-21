@@ -28,7 +28,9 @@ import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ModOwnershipResolution;
+import com.aria.companion.protocol.ModpackInspectionPort;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.PendingCompanionObservation;
 import com.aria.companion.protocol.PlanningCompanionId;
@@ -45,6 +47,7 @@ import com.aria.companion.runtime.JavaTurnRuntime;
 import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.DefaultTurnEvidenceProvider;
+import com.aria.companion.tools.LocalGuideIndex;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
 import java.nio.file.Path;
 import java.util.List;
@@ -79,6 +82,7 @@ public final class McRegistrationHooks {
     private static volatile FileSharedMemoryStore sharedMemoryStore;
     private static volatile ExternalKnowledgeRetrievalPort externalKnowledgeRetrievalPort =
             com.aria.companion.external.RouteBExternalKnowledgeService.createProductionDefault();
+    private static volatile ModpackInspectionPort modInspectionService;
     private static volatile PlanningToolExecutorPort planningToolExecutor;
     private static volatile RouteAdmissionValidatorPort routeAdmissionValidator;
     private static volatile TurnPlanningProvider turnPlanningProvider;
@@ -113,6 +117,7 @@ public final class McRegistrationHooks {
         capture.setSharedMemoryPort(service.getSharedMemoryPort());
         capture.setPlanningMemoryPort(getOrCreatePlanningMemoryStore());
         capture.setMemoryExportDir(resolveMemoryExportDir());
+        capture.setTurnTracePort(service.getTurnTracePort());
         capture.register(gameEventBus);
         eventCapture = capture;
     }
@@ -263,9 +268,16 @@ public final class McRegistrationHooks {
         }
     }
 
+    public static synchronized ModpackInspectionPort getOrCreateModInspectionService() {
+        if (modInspectionService == null) {
+            modInspectionService = new NeoForgeModInspectionService(getOrCreateKnowledgeService());
+        }
+        return modInspectionService;
+    }
+
     public static synchronized PlanningToolExecutorPort getOrCreatePlanningToolExecutor() {
         if (planningToolExecutor == null) {
-            planningToolExecutor = new DefaultPlanningToolExecutor(
+            DefaultPlanningToolExecutor executor = new DefaultPlanningToolExecutor(
                     getOrCreateKnowledgeService(),
                     getOrCreateInventoryService(),
                     getOrCreateExplorationService(),
@@ -273,6 +285,11 @@ public final class McRegistrationHooks {
                     getOrCreateVisibilityPolicy(),
                     externalKnowledgeRetrievalPort,
                     PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+            executor.setModInspectionPort(getOrCreateModInspectionService());
+            executor.setLocalGuidePort(LocalGuideIndex.port());
+            executor.setPlanningMemoryPort(getOrCreatePlanningMemoryStore());
+            executor.setActiveCompanionPort(ActiveCompanionRegistry.port());
+            planningToolExecutor = executor;
         }
         return planningToolExecutor;
     }
@@ -572,6 +589,11 @@ public final class McRegistrationHooks {
             public void onCompanionModeChanged(AllowedActionType mode) {
                 delegate.onCompanionModeChanged(mode);
             }
+
+            @Override
+            public void onTurnStatus(String requestId, String statusText) {
+                delegate.onTurnStatus(requestId, statusText);
+            }
         };
     }
 
@@ -678,6 +700,34 @@ public final class McRegistrationHooks {
         public ModOwnershipResolution resolveObjectOwnership(
                 String registryNamespaceOrId, String optionalClassOrModuleHint) {
             return delegate.resolveObjectOwnership(registryNamespaceOrId, optionalClassOrModuleHint);
+        }
+
+        @Override
+        public ModpackInspectionPort.ModpackOverview getModpackOverview(int maxTopMods) {
+            return delegate.getModpackOverview(maxTopMods);
+        }
+
+        @Override
+        public ModpackInspectionPort.Page<ModpackInspectionPort.ModSummary> searchMods(
+                String query, boolean contentOnly, int offset, int limit) {
+            return delegate.searchMods(query, contentOnly, offset, limit);
+        }
+
+        @Override
+        public List<ModpackInspectionPort.DimensionInfo> listDimensions() {
+            return delegate.listDimensions();
+        }
+
+        @Override
+        public ModpackInspectionPort.Page<ItemIdentity> searchItems(
+                String query, String modId, String tag, int offset, int limit) {
+            return delegate.searchItems(query, modId, tag, offset, limit);
+        }
+
+        @Override
+        public ModpackInspectionPort.Page<ModpackInspectionPort.EntityInfo> searchEntities(
+                String query, String modId, int offset, int limit) {
+            return delegate.searchEntities(query, modId, offset, limit);
         }
 
         @Override

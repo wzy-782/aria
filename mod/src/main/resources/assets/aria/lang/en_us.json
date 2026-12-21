@@ -148,5 +148,16 @@
   "screen.aria.select.active_badge": "Active",
   "screen.aria.select.choose": "Select",
   "screen.aria.select.back": "Back",
-  "screen.aria.select.send_failed": "Cannot switch companion right now; make sure you are in a world."
+  "screen.aria.select.send_failed": "Cannot switch companion right now; make sure you are in a world.",
+  "screen.aria.dialogue.pending_status_speaker": "%s %s",
+  "screen.aria.dialogue.transcript_copied": "Copied current dialogue transcript (%s entries)",
+  "message.aria.trace_state_on": "on",
+  "message.aria.trace_state_off": "off",
+  "message.aria.trace_status": "Diagnostic trace: %s · recorded %s/%s turns · -Daria.trace=true: %s.",
+  "message.aria.trace_enabled": "Diagnostic tracing enabled (in-memory only and redacted; written to disk only on /aria trace export).",
+  "message.aria.trace_disabled": "Diagnostic tracing disabled.",
+  "message.aria.trace_cleared": "Cleared diagnostic trace records for the current session.",
+  "message.aria.trace_exported": "Exported %s diagnostic trace turn(s) to %s.",
+  "message.aria.trace_export_failed": "Failed to export diagnostic trace; check the active session, local storage, or logs.",
+  "message.aria.trace_unavailable": "Diagnostic tracing is unavailable in the current runtime mode."
 }

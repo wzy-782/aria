@@ -1227,8 +1227,9 @@ final class CloudPromptAssembler {
                 JsonObject fnObj = new JsonObject();
                 fnObj.addProperty("name", sanitizeSingleLine(req.toolName(), 64));
                 JsonObject argsObj = new JsonObject();
+                PlanningToolRegistry.ToolSpec spec = PlanningToolRegistry.find(req.toolName()).orElse(null);
                 for (Map.Entry<String, String> entry : new TreeMap<>(req.arguments()).entrySet()) {
-                    argsObj.addProperty(entry.getKey(), entry.getValue());
+                    addTypedToolArgument(argsObj, spec, entry.getKey(), entry.getValue());
                 }
                 fnObj.addProperty("arguments", CONTEXT_GSON.toJson(argsObj));
                 callObj.add("function", fnObj);
@@ -1674,6 +1675,32 @@ final class CloudPromptAssembler {
         }
 
         return tc;
+    }
+
+    private static void addTypedToolArgument(
+            JsonObject argsObj, PlanningToolRegistry.ToolSpec spec, String key, String value) {
+        if (spec != null && value != null) {
+            for (PlanningToolRegistry.ParamSpec param : spec.parameters()) {
+                if (!param.name().equals(key)) {
+                    continue;
+                }
+                if ("integer".equals(param.type())) {
+                    try {
+                        argsObj.addProperty(key, Long.parseLong(value));
+                        return;
+                    } catch (NumberFormatException ignored) {
+                        break;
+                    }
+                } else if ("boolean".equals(param.type())) {
+                    if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+                        argsObj.addProperty(key, Boolean.parseBoolean(value));
+                        return;
+                    }
+                }
+                break;
+            }
+        }
+        argsObj.addProperty(key, value);
     }
 
     private static int payloadUtf8Bytes(JsonObject root) {

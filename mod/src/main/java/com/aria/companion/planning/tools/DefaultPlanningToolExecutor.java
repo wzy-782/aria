@@ -189,6 +189,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     private volatile ModpackInspectionPort modInspectionPort = ModpackInspectionPort.NONE;
     private volatile LocalGuidePort localGuidePort = LocalGuidePort.NONE;
     private volatile PlanningMemoryPort planningMemoryPort;
+    private volatile com.aria.companion.protocol.ActiveCompanionPort activeCompanionPort;
 
     private final Map<String, CachedToolOutcome> localCache = Collections.synchronizedMap(
             new LinkedHashMap<>(32, 0.75f, true) {
@@ -279,6 +280,10 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
     public void setPlanningMemoryPort(PlanningMemoryPort port) {
         this.planningMemoryPort = port;
+    }
+
+    public void setActiveCompanionPort(com.aria.companion.protocol.ActiveCompanionPort port) {
+        this.activeCompanionPort = port;
     }
 
     @Override
@@ -422,7 +427,8 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     ModpackToolHandlers.inspectModBehavior(callId, request, modInspectionPort, nowMs);
             case PlanningToolRegistry.TOOL_GET_PLANNING_SNAPSHOT ->
                     ModpackToolHandlers.getPlanningSnapshot(
-                            callId, context, planningMemoryPort, explorationPort, this::isObservationPublicAndSafe, nowMs);
+                            callId, context, planningMemoryPort, activeCompanionPort,
+                            explorationPort, this::isObservationPublicAndSafe, nowMs);
             default -> PlanningToolRegistry.rejectIfUnknown(request).orElseThrow();
         };
 

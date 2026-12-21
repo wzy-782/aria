@@ -148,5 +148,16 @@
   "screen.aria.select.active_badge": "当前同行",
   "screen.aria.select.choose": "选择同行",
   "screen.aria.select.back": "返回",
-  "screen.aria.select.send_failed": "当前无法切换旅伴，请确认已进入存档。"
+  "screen.aria.select.send_failed": "当前无法切换旅伴，请确认已进入存档。",
+  "screen.aria.dialogue.pending_status_speaker": "%s %s",
+  "screen.aria.dialogue.transcript_copied": "已复制当前对话记录（%s 条）",
+  "message.aria.trace_state_on": "开启",
+  "message.aria.trace_state_off": "关闭",
+  "message.aria.trace_status": "诊断追踪：状态 %s · 已记录 %s/%s 轮 · -Daria.trace=true：%s。",
+  "message.aria.trace_enabled": "已开启诊断追踪（仅保存在内存中并自动脱敏，仅在执行 /aria trace export 时写入磁盘）。",
+  "message.aria.trace_disabled": "已关闭诊断追踪。",
+  "message.aria.trace_cleared": "已清除当前会话的诊断追踪记录。",
+  "message.aria.trace_exported": "已导出 %s 轮诊断追踪记录至 %s。",
+  "message.aria.trace_export_failed": "导出诊断追踪记录失败，请检查当前会话、本地存储空间或日志。",
+  "message.aria.trace_unavailable": "当前运行模式下诊断追踪不可用。"
 }

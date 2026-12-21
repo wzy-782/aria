@@ -996,14 +996,15 @@ class J2CloudIntegrationBlackBoxTest {
         assertEquals("response_too_large", stack.ui.deliveredErrors.get(0).errorCode());
         assertEquals(0, stack.ui.replyCallbackCount.get());
 
-        // 9b. Chunked transfer encoding (no Content-Length) streaming > 131,072 bytes incrementally.
+        // 9b. Chunked transfer encoding (no Content-Length) streaming > MAX_RESPONSE_BYTES incrementally.
         mock.setHandler((exchange, req) -> {
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
             exchange.sendResponseHeaders(200, 0); // 0 => chunked transfer encoding
             byte[] chunk = "B".repeat(16_384).getBytes(StandardCharsets.UTF_8);
+            int chunkCount = (OpenAiCompatibleCloudProvider.MAX_RESPONSE_BYTES / chunk.length) + 2;
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write("{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"".getBytes(StandardCharsets.UTF_8));
-                for (int i = 0; i < 12; i++) {
+                for (int i = 0; i < chunkCount; i++) {
                     os.write(chunk);
                     os.flush();
                 }

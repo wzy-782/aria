@@ -30,6 +30,7 @@ class Wave4BGameHelpersTest {
     @Test
     void registrationHooksForwardModeChangeAndGuardNullCharacterSwitch() {
         List<AllowedActionType> received = new ArrayList<>();
+        List<String> statuses = new ArrayList<>();
         DialogueUiCallback wrapped = McRegistrationHooks.wrapUiCallbackForTest(new DialogueUiCallback() {
             @Override
             public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse response) {}
@@ -53,10 +54,17 @@ class Wave4BGameHelpersTest {
             public void onCompanionModeChanged(AllowedActionType mode) {
                 received.add(mode);
             }
+
+            @Override
+            public void onTurnStatus(String requestId, String statusText) {
+                statuses.add(requestId + ":" + statusText);
+            }
         });
         wrapped.onCompanionModeChanged(AllowedActionType.STAY);
         wrapped.onCompanionModeChanged(AllowedActionType.FOLLOW);
         assertEquals(List.of(AllowedActionType.STAY, AllowedActionType.FOLLOW), received);
+        wrapped.onTurnStatus("req-1", "正在查阅本地图鉴…");
+        assertEquals(List.of("req-1:正在查阅本地图鉴…"), statuses);
 
         assertFalse(McRegistrationHooks.switchCompanionCharacter(null, PlanningCompanionId.EMBER));
         assertFalse(McRegistrationHooks.switchCompanionCharacter(null, null));

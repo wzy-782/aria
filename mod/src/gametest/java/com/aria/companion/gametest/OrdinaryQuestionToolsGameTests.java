@@ -219,13 +219,22 @@ public final class OrdinaryQuestionToolsGameTests {
             helper.assertTrue(!reply.dialogue.contains(JavaTurnRuntime.EXTERNAL_ATTRIBUTION_PREFIX),
                     "Local-only tool round must not append external source attribution");
 
-            // Verify Round 1 prompt omitted external tools and planning_context
+            // Verify Round 1 native tools[] carried all local tools and omitted external tools and planning_context
             JsonObject r1Payload = JsonParser.parseString(capturedBodies.get(0)).getAsJsonObject();
             String r1System = r1Payload.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+            JsonArray r1Tools = r1Payload.getAsJsonArray("tools");
+            helper.assertTrue(r1Tools != null && r1Tools.size() == PlanningToolRegistry.localToolNames().size(),
+                    "Round 1 must expose all local native tools, got: " + (r1Tools == null ? "null" : r1Tools.size()));
+            java.util.Set<String> r1ToolNames = new java.util.LinkedHashSet<>();
+            for (int i = 0; i < r1Tools.size(); i++) {
+                r1ToolNames.add(r1Tools.get(i).getAsJsonObject()
+                        .getAsJsonObject("function").get("name").getAsString());
+            }
             for (String localTool : PlanningToolRegistry.localToolNames()) {
-                helper.assertTrue(r1System.contains(localTool), "Round 1 system prompt missing local tool: " + localTool);
+                helper.assertTrue(r1ToolNames.contains(localTool), "Round 1 tools[] missing local tool: " + localTool);
             }
             for (String extTool : PlanningToolRegistry.externalToolNames()) {
+                helper.assertTrue(!r1ToolNames.contains(extTool), "Round 1 tools[] leaked external tool: " + extTool);
                 helper.assertTrue(!r1System.contains(extTool), "Round 1 system prompt leaked external tool: " + extTool);
             }
             JsonObject r1User = JsonParser.parseString(
