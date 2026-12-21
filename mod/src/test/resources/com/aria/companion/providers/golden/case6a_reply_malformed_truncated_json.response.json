@@ -7,8 +7,8 @@
   "timestamp_ms": 1800000000000,
   "status": "ok",
   "speaker": "Aria",
-  "dialogue": "{\"dialogue\":\"半截截断的回复，包含密钥 [REDACTED]",
-  "overhead_bubble": "{\"dialogue\":\"半截截断的回复，包含密钥 [REDACTED]",
+  "dialogue": "刚才那句没说清，能再问我一次吗？",
+  "overhead_bubble": null,
   "narration": null,
   "mood": "calm",
   "gesture": "none",
@@ -29,7 +29,9 @@
       "source_url": null
     }
   ],
-  "missing_facts": [],
+  "missing_facts": [
+    "reply_format_fallback"
+  ],
   "reconsider_when": [],
   "mode": "java_live",
   "usage": {

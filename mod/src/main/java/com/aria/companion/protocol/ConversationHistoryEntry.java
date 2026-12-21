@@ -10,7 +10,12 @@ public record ConversationHistoryEntry(
         String speaker,
         String text,
         String narration,
-        long timestampMs) {
+        long timestampMs,
+        String observedEntityId) {
+
+    public ConversationHistoryEntry(String role, String speaker, String text, String narration, long timestampMs) {
+        this(role, speaker, text, narration, timestampMs, "");
+    }
 
     public static final String ROLE_USER = "user";
     public static final String ROLE_ASSISTANT = "assistant";
@@ -27,6 +32,9 @@ public record ConversationHistoryEntry(
         String cleanNarration = sanitizeSingleLine(narration, MAX_NARRATION_CHARS);
         narration = cleanNarration.isEmpty() ? null : cleanNarration;
         timestampMs = Math.max(0L, timestampMs);
+        // Local reference only. Never copy private entity names, positions or instance UUIDs into history.
+        if (!ROLE_USER.equals(role) || observedEntityId == null || observedEntityId.length() > 256
+                || !observedEntityId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) observedEntityId = "";
     }
 
     public static ConversationHistoryEntry user(String speaker, String text, long timestampMs) {

@@ -185,6 +185,12 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         return false;
     }
 
+    /** Avoid automatic public lookups on a turn that cannot reach its configured provider. */
+    public boolean isConfiguredForTurn() {
+        CloudProviderConfig config = configSupplier.get();
+        return config != null && config.validateForLiveCall().isEmpty() && credentialStore.hasCredentialFor(config.baseUrl());
+    }
+
     public void shutdown() {
         if (shutdown.compareAndSet(false, true)) {
             deadlineScheduler.shutdownNow();

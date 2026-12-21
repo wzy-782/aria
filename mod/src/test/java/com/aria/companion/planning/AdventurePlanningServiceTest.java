@@ -92,7 +92,7 @@ class AdventurePlanningServiceTest {
                 var plan = planner.preparePlanningTurn("ask", SESSION, text, scene, facts);
                 assertEquals(PlanningGoalAction.PROPOSE_ONLY, plan.goalAction(), text);
                 assertTrue(plan.proposedRoutes().getFirst().title().contains("平原"), text);
-                assertTrue(plan.immediateVerifiableStep().contains("路标"));
+                assertTrue(plan.immediateVerifiableStep().contains("工作台"), plan.immediateVerifiableStep());
                 assertFalse(plan.pendingMutation().hasDurableMutation());
                 assertTrue(plan.budget().actualContextBytes() <= plan.budget().maxContextBytes());
             }
@@ -143,6 +143,9 @@ class AdventurePlanningServiceTest {
                     ConversationHistoryEntry.assistant("Aria", "先去上回路过的风车塔吧。", null, 2)));
             assertFalse(planner.shouldPlanFollowUp(destination), text);
             assertNull(planner.prepareSuggestedPlan(destination), text);
+            assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(
+                    ConversationHistoryEntry.user("玩家", "我应该去哪？", 1),
+                    ConversationHistoryEntry.assistant("Aria", "去河对岸的村庄吧，到了先插上火把。", null, 2)))));
             assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(invitation, recipe, instruction))));
             assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(
                     ConversationHistoryEntry.user("玩家", "铁锭能做什么？", 3), instruction))));

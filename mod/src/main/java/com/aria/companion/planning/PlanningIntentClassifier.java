@@ -92,7 +92,7 @@ final class PlanningIntentClassifier {
                     + "|在哪(?:个方向|个位置|里|儿|[？?]|$)|where (?:am i|are we|is the)"
                     + "|(?:how (?:do|can) (?:i|we)|directions?) (?:get |go )?to ");
     private static final Pattern DESTINATION = Pattern.compile(
-            "(?:想去|要去|先去|带我去|前往)(?!哪|探索|冒险)[^，。！？,!?]{2,}|(?:go|head|travel) to (?:the )?\\w+");
+            "(?:想去|要去|先去|带我去|前往|^去)(?!哪|探索|冒险)[^，。！？,!?]{2,}|(?:go|head|travel) to (?:the )?\\w+");
 
     private static final Pattern DIRECT_INSTRUCTION = Pattern.compile(
             "(?:怎么|如何)(?:合成|制作|加工|使用|用|造)|(?:合成表|配方|缺什么材料|还差多少)|(?:我|我们)在哪|坐标是多少");

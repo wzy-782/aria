@@ -40,6 +40,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.IOException;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -73,6 +77,8 @@ public final class CloudReplyParser {
     private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
     private static final int MAX_PROPOSED_AI_ROUTES_PARSED = 4;
     private static final int MAX_TOOL_REQUESTS_PARSED = 4;
+    public static final String FORMAT_FALLBACK = "reply_format_fallback";
+    private static final Pattern FORMAT_LABEL = Pattern.compile("(?i)^json\\s*[:：]?\\s*(?=[{\\[]|$)");
     private static final int MAX_MEMORY_UPDATES_PARSED = 4;
     private static final int MAX_INSPECTED_MEMORY_UPDATES = 16;
     private static final int MAX_RAW_MEMORY_UPDATE_CHARS = 1_024;
@@ -375,11 +381,20 @@ public final class CloudReplyParser {
             return ExtractedReply.empty();
         }
 
-        String candidateJson = stripMarkdownCodeFence(withoutThink);
+        String candidateJson = stripMarkdownCodeFence(withoutThink).strip();
+        // Some gateways prefix a complete reply with a language label. Recover prose only:
+        // a repaired envelope is never authority for tools, memory, or movement.
+        Matcher label = FORMAT_LABEL.matcher(candidateJson);
+        boolean repaired = label.find();
+        if (repaired) {
+            candidateJson = candidateJson.substring(label.end()).strip();
+        }
         List<String> fallbackGuardNotes = List.of();
         if (candidateJson.startsWith("{") && candidateJson.endsWith("}")) {
-            try {
-                JsonElement parsed = JsonParser.parseString(candidateJson);
+            try (JsonReader reader = new JsonReader(new StringReader(candidateJson))) {
+                // JsonParser.parseString accepts loose, JavaScript-like keys and quotes.
+                JsonElement parsed = ProtocolConstants.GSON.getAdapter(JsonElement.class).read(reader);
+                if (reader.peek() != JsonToken.END_DOCUMENT) return formatFallback(List.of());
                 if (parsed.isJsonObject()) {
                     JsonObject obj = parsed.getAsJsonObject();
                     List<PlanningToolRequest> parsedToolRequests = parseToolRequests(obj.get("tool_requests"), apiKey);
@@ -400,6 +415,13 @@ public final class CloudReplyParser {
                         if (dialogue.isEmpty() && parsedToolRequests.isEmpty()) {
                             return ExtractedReply.empty();
                         }
+                        if (isProtocolText(dialogue)) {
+                            return formatFallback(detectAttemptedIllegalJsonAction(obj));
+                        }
+                        if (repaired) {
+                            return dialogue.isBlank() ? formatFallback(List.of())
+                                    : textOnly(dialogue, null, detectAttemptedIllegalJsonAction(obj));
+                        }
                         String bubble = null;
                         JsonElement bubbleEl = obj.get("overhead_bubble");
                         if (bubbleEl != null
@@ -408,7 +430,7 @@ public final class CloudReplyParser {
                             String cleanBubble = sanitizeSingleLine(
                                     SecretRedactor.redact(bubbleEl.getAsString(), apiKey),
                                     MAX_BUBBLE_CHARS);
-                            if (!cleanBubble.isEmpty()) {
+                            if (!cleanBubble.isEmpty() && !isProtocolText(cleanBubble)) {
                                 bubble = cleanBubble;
                             }
                         }
@@ -481,16 +503,38 @@ public final class CloudReplyParser {
                     }
                     fallbackGuardNotes = detectAttemptedIllegalJsonAction(obj);
                 }
-            } catch (JsonParseException | IllegalStateException ignored) {
-                // Fall through safely to plain text handling.
+            } catch (IOException | JsonParseException | IllegalStateException ignored) {
+                return formatFallback(List.of());
             }
         }
 
-        String plainDialogue = sanitizeDialogue(SecretRedactor.redact(withoutThink, apiKey));
+        String plainDialogue = sanitizeDialogue(SecretRedactor.redact(candidateJson, apiKey));
+        if (repaired || isProtocolText(plainDialogue)) {
+            return formatFallback(fallbackGuardNotes);
+        }
         if (plainDialogue.isEmpty()) {
             return ExtractedReply.empty();
         }
-        String derivedBubble = deriveOverheadBubble(plainDialogue);
+        String bubble = deriveOverheadBubble(plainDialogue);
+        return textOnly(plainDialogue, isProtocolText(bubble) ? null : bubble, fallbackGuardNotes);
+    }
+
+    private static boolean isProtocolText(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String clean = value.strip();
+        return clean.startsWith("{") || clean.startsWith("\"{") || clean.startsWith("[]")
+                || FORMAT_LABEL.matcher(clean).find() || PresentationTextGuard.looksLikeRawJson(clean);
+    }
+
+    private static ExtractedReply formatFallback(List<String> guards) {
+        List<String> notes = new ArrayList<>(guards);
+        notes.add(FORMAT_FALLBACK);
+        return textOnly("刚才那句没说清，能再问我一次吗？", null, List.copyOf(notes));
+    }
+
+    private static ExtractedReply textOnly(String plainDialogue, String derivedBubble, List<String> fallbackGuardNotes) {
         return new ExtractedReply(
                 plainDialogue,
                 derivedBubble,
@@ -1219,6 +1263,13 @@ public final class CloudReplyParser {
         response.overheadBubble = parsed.overheadBubble == null
                 ? null
                 : SecretRedactor.redact(parsed.overheadBubble, apiKey);
+        if (parsed.parseGuardNotes.contains(FORMAT_FALLBACK)) {
+            response.missingFacts.add(FORMAT_FALLBACK);
+            if (planningActive && !planning.groundedReplyZh().isBlank()) {
+                response.dialogue = planning.groundedReplyZh();
+                response.overheadBubble = planning.groundedBubbleZh();
+            }
+        }
         SanitizedNarration sanitizedNarration = sanitizeNarration(parsed.narration, apiKey);
         String cleanNarration = sanitizedNarration.clean();
         if (cleanNarration != null) {
@@ -1234,7 +1285,7 @@ public final class CloudReplyParser {
                 cleanNarration = null;
             }
         }
-        response.narration = cleanNarration;
+        response.narration = isProtocolText(cleanNarration) ? null : cleanNarration;
         response.narrationInjectionDetected =
                 parsed.narrationInjectionDetected || sanitizedNarration.injectionDetected();
         response.mood = (parsed.mood == null ? CompanionMood.CALM : parsed.mood).id();
@@ -1261,7 +1312,10 @@ public final class CloudReplyParser {
         AriaProtocolModels.AllowedAction action = new AriaProtocolModels.AllowedAction();
         action.actionId = "";
         action.requiresExplicitIntent = true;
-        boolean authorizedMovement = !planningActive
+        boolean hasExternalDocs = request.toolContext() != null
+                && (request.toolContext().hasGuideText() || !request.toolContext().externalDocuments().isEmpty()
+                        || request.toolContext().externalRetrievalsExecuted() > 0);
+        boolean authorizedMovement = !planningActive && !hasExternalDocs
                 && !hasRejectedActionNote
                 && parsed.toolRequests.isEmpty()
                 && (parsed.authorizedAction == AllowedActionType.FOLLOW
@@ -1324,9 +1378,6 @@ public final class CloudReplyParser {
         if (hasRejectedActionNote || rejectedAuthorizedAction) {
             response.rejectedStructuredAction = true;
         }
-        boolean hasExternalDocs = request.toolContext() != null
-                && (!request.toolContext().externalDocuments().isEmpty()
-                        || request.toolContext().externalRetrievalsExecuted() > 0);
         if (!planningActive
                 && !hasExternalDocs
                 && !response.rejectedStructuredAction

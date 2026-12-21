@@ -554,7 +554,7 @@ class LivingDialoguePromptAndParserTest {
         assertEquals("calm", explicitCalm.mood);
         assertTrue(explicitCalm.moodExplicit, "Explicit 'calm' must set moodExplicit=true");
 
-        // 3) Malformed / truncated JSON degrades to plain text with calm/none/null narration
+        // 3) Do not send truncated protocol fragments to any player-facing channel.
         String rawMalformed = """
                 {
                   "id": "chatcmpl-p3",
@@ -576,6 +576,9 @@ class LivingDialoguePromptAndParserTest {
         assertEquals("none", degradedMalformed.gesture);
         assertNull(degradedMalformed.narration);
         assertFalse(degradedMalformed.dialogue.isBlank());
+        assertFalse(degradedMalformed.dialogue.contains("半截JSON"));
+        assertNull(degradedMalformed.overheadBubble);
+        assertTrue(degradedMalformed.missingFacts.contains(CloudReplyParser.FORMAT_FALLBACK));
 
         // 4) Plain-text fallback degrades safely
         String rawPlain = """

@@ -105,6 +105,11 @@ public record TurnToolContext(
                 mergedNotes);
     }
 
+    /** Local pack prose is as untrusted as a downloaded article, but is not a network request. */
+    public boolean hasGuideText() {
+        return addedLocalEvidence.stream().anyMatch(item -> "public_guide".equals(item.kind()));
+    }
+
     public TurnToolContext withGuardNote(String note) {
         if (note == null || note.isBlank() || guardNotes.contains(note)) {
             return this;

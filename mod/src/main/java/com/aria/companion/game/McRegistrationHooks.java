@@ -86,6 +86,11 @@ public final class McRegistrationHooks {
     private static volatile BiConsumer<String, Long> clientBubbleListener = (text, durationMs) -> {};
     private static volatile DialogueUiCallback rawUiCallback;
 
+    static {
+        com.aria.companion.external.DocumentAliases.setEnglishNameResolver(
+                com.aria.companion.tools.LocalGuideIndex::englishName);
+    }
+
     private McRegistrationHooks() {}
 
     /**
@@ -244,8 +249,7 @@ public final class McRegistrationHooks {
 
     /**
      * Replaceable Team F external knowledge retrieval SPI hook.
-     * Defaults fail-closed to {@link ExternalKnowledgeRetrievalPort#UNAVAILABLE} until Team F
-     * supplies an opt-in production implementation; never fabricates external documents.
+     * Production uses the settings-gated official documentation service. Null disconnects it.
      */
     public static synchronized void setExternalKnowledgeRetrievalPort(ExternalKnowledgeRetrievalPort port) {
         externalKnowledgeRetrievalPort = port == null ? ExternalKnowledgeRetrievalPort.UNAVAILABLE : port;

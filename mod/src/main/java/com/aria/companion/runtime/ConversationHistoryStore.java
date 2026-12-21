@@ -110,7 +110,7 @@ public final class ConversationHistoryStore {
             String assistantDialogue,
             String narration,
             long timestampMs) {
-        recordExchangeWithUndo(session, companionId, userMessage, speaker, assistantDialogue, narration, timestampMs);
+        recordExchangeWithUndo(session, companionId, userMessage, speaker, assistantDialogue, narration, timestampMs, "");
     }
 
     ExchangeUndo recordExchangeWithUndo(
@@ -120,11 +120,12 @@ public final class ConversationHistoryStore {
             String speaker,
             String assistantDialogue,
             String narration,
-            long timestampMs) {
+            long timestampMs,
+            String observedEntityId) {
         if (session == null || maxEntries < 2) {
             return null;
         }
-        ConversationHistoryEntry userEntry = buildUserEntry(userMessage, timestampMs);
+        ConversationHistoryEntry userEntry = buildUserEntry(userMessage, timestampMs, observedEntityId);
         ConversationHistoryEntry assistantEntry =
                 buildAssistantEntry(speaker, assistantDialogue, narration, timestampMs);
         if (userEntry == null || assistantEntry == null) {
@@ -282,12 +283,12 @@ public final class ConversationHistoryStore {
         }
     }
 
-    private static ConversationHistoryEntry buildUserEntry(String userMessage, long timestampMs) {
+    private static ConversationHistoryEntry buildUserEntry(String userMessage, long timestampMs, String observedEntityId) {
         if (userMessage == null || userMessage.isBlank()) {
             return null;
         }
-        ConversationHistoryEntry entry = ConversationHistoryEntry.user(
-                DEFAULT_USER_SPEAKER, SecretRedactor.redact(userMessage), timestampMs);
+        ConversationHistoryEntry entry = new ConversationHistoryEntry(ConversationHistoryEntry.ROLE_USER,
+                DEFAULT_USER_SPEAKER, SecretRedactor.redact(userMessage), null, timestampMs, observedEntityId);
         return entry.text().isEmpty() ? null : entry;
     }
 

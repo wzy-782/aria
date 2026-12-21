@@ -1440,11 +1440,23 @@ final class RouteCandidateEngine {
                         || obs.displayName().isBlank() || obs.displayName().contains(":")) {
                     continue;
                 }
+                if ("minecraft:overworld".equals(obs.dimension()) && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT
+                        && ctx.itemsById().isEmpty() && input.priorAcceptedGoals().isEmpty()) {
+                    // A gathering goal, not a claim about local trees or the pack's recipes.
+                    out.add(new ScoredCandidate(new PlannedRouteCandidate(
+                            "start-with-wood", 1, "在" + obs.displayName() + "找块地方放工作台", "survival",
+                            "有了它，咱们就能着手准备下矿的工具了。", "整合包可能改过配方，先看本地做法。",
+                            List.of(obs.registryId()), List.of(), List.of("附近是否有树、能否徒手采木还不确定"),
+                            "先找棵树，试着收三块原木，再翻配方书看工作台怎么做。要是砍不动，咱们就先查入门工具。",
+                            RouteFeasibilityState.equipOrExploreVerified(), List.of(obs.evidenceId()), 5, true, ""),
+                            56, Map.of()));
+                    break;
+                }
                 out.add(new ScoredCandidate(new PlannedRouteCandidate(
-                        "orient-" + shortItemSlug(obs.registryId()), 1, "在「" + obs.displayName() + "」认个回程路标", "exploration",
+                        "orient-" + shortItemSlug(obs.registryId()), 1, "在" + obs.displayName() + "留个回程路标", "exploration",
                         "记住出发点，探路时就不容易绕丢。", "先留在能看清起点的范围内，遇险就停。",
                         List.of(obs.registryId()), List.of(), List.of(),
-                        "先环顾四周，挑一处轮廓醒目的地形当路标。转身再回头，能一眼认出它就行。",
+                        "先在安全的空地上用三块方块垒个路标，换个方向走十来格，回头看还能不能认出来。",
                         RouteFeasibilityState.equipOrExploreVerified(), List.of(obs.evidenceId()), 2, true, ""),
                         56, Map.of()));
                 break;

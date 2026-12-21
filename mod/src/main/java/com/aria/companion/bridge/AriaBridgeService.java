@@ -282,6 +282,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     public void setTurnPlanningProvider(TurnPlanningProvider turnPlanningProvider) {
         this.turnPlanningProvider = turnPlanningProvider == null ? TurnPlanningProvider.NONE : turnPlanningProvider;
         if (this.nativeRuntime instanceof JavaTurnRuntime jtr) {
+            jtr.setTurnPlanningProvider(this.turnPlanningProvider);
             jtr.setPlanningMemoryPort(this.turnPlanningProvider.memoryPort());
             jtr.setPlanningToolExecutor(this.turnPlanningProvider.toolExecutorPort());
             jtr.setRouteAdmissionValidator(this.turnPlanningProvider.routeAdmissionValidator());

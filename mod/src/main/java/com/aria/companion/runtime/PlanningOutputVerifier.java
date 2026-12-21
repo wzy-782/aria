@@ -398,6 +398,10 @@ public final class PlanningOutputVerifier {
 
     private static boolean hasConcreteStep(
             String dialogue, String step, PlannedRouteCandidate route, List<String> objectNames) {
+        if (dialogue.contains("还是") && (dialogue.contains("？") || dialogue.contains("?") || dialogue.contains("你定"))
+                && !dialogue.contains(step)) {
+            return false;
+        }
         if (dialogue.contains(step) || CONCRETE_ACTION.matcher(dialogue).find()) {
             return true;
         }

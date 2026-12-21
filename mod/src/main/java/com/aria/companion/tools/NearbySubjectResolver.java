@@ -89,6 +89,11 @@ public final class NearbySubjectResolver {
             if (++turns > 3) {
                 break;
             }
+            if (!entry.observedEntityId().isEmpty()) {
+                // Names can be shared by unrelated mods. Historical identity can only narrow current evidence.
+                return bind(request, entities.stream()
+                        .filter(s -> s.registryId().equals(entry.observedEntityId())).toList(), analysis);
+            }
             String prior = normalize(entry.text());
             List<PerceivedObjectSnapshot> matches = namedEntities(prior, entities);
             if (!matches.isEmpty()) {
