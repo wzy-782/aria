@@ -9,10 +9,8 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,14 +29,16 @@ final class OpenAiResponsesCodec {
 
     static final int MAX_CACHED_OUTPUT_ROUNDS = 24;
     static final int MAX_CACHED_OUTPUT_BYTES = 131_072;
-    private static final int[] OUTPUT_SHRINK_CAPS = {2_000, 600};
     private static final Set<String> REPLAYABLE_ITEM_TYPES = Set.of("reasoning", "message", "function_call");
+    private static final Set<String> ERROR_RESPONSE_STATUSES =
+            Set.of("failed", "cancelled", "in_progress", "queued");
 
     private OpenAiResponsesCodec() {}
 
     record TranslatedResponse(String chatCompletionJson, List<String> callIds, JsonArray replayableOutput) {}
 
-    private record ToolRoundGroup(List<JsonObject> outputItems, List<JsonObject> toolOutputs) {}
+    private record ToolRoundGroup(
+            List<JsonObject> outputItems, JsonObject syntheticSource, List<JsonObject> toolOutputs) {}
 
     /**
      * Converts a Chat Completions request payload into a stateless {@code /v1/responses} payload,
@@ -84,7 +84,7 @@ final class OpenAiResponsesCodec {
             root.add(CloudPromptAssembler.PARAM_TOOL_CHOICE, tcEl);
             toolChoice = readString(tcEl).trim().toLowerCase(Locale.ROOT);
         }
-        if (hasTools && !"none".equals(toolChoice) && !"none".equalsIgnoreCase(effort)) {
+        if (hasTools && !"none".equals(toolChoice) && !effort.isEmpty() && !"none".equalsIgnoreCase(effort)) {
             JsonArray include = new JsonArray();
             include.add("reasoning.encrypted_content");
             root.add("include", include);
@@ -117,7 +117,8 @@ final class OpenAiResponsesCodec {
                     }
                     i++;
                 } else if ("assistant".equals(role) && hasNonEmptyArray(msg.get("tool_calls"))) {
-                    List<JsonObject> outputItems = buildAssistantToolItems(msg, rawOutputLookup);
+                    List<JsonObject> verbatim = lookupVerbatimToolItems(msg, rawOutputLookup);
+                    List<JsonObject> outputItems = verbatim != null ? verbatim : buildSyntheticToolItems(msg);
                     List<JsonObject> toolOutputs = new ArrayList<>();
                     i++;
                     while (i < messages.size() && messages.get(i).isJsonObject()) {
@@ -128,7 +129,7 @@ final class OpenAiResponsesCodec {
                         toolOutputs.add(toFunctionCallOutput(next));
                         i++;
                     }
-                    roundGroups.add(new ToolRoundGroup(outputItems, toolOutputs));
+                    roundGroups.add(new ToolRoundGroup(outputItems, verbatim != null ? msg : null, toolOutputs));
                 } else if ("tool".equals(role)) {
                     (roundGroups.isEmpty() ? prefixItems : suffixItems).add(toFunctionCallOutput(msg));
                     i++;
@@ -149,24 +150,44 @@ final class OpenAiResponsesCodec {
         }
         root.add("input", assembleInput(prefixItems, roundGroups, suffixItems));
 
-        if (maxBytes > 0 && !roundGroups.isEmpty() && utf8Length(root) > maxBytes) {
-            for (int cap : OUTPUT_SHRINK_CAPS) {
+        if (maxBytes > 0 && !roundGroups.isEmpty()) {
+            int currentBytes = CloudPromptAssembler.payloadUtf8Bytes(root);
+            // Drop cached verbatim reasoning/IDs oldest-first before shrinking or losing tool results.
+            for (int g = 0; g < roundGroups.size() && currentBytes > maxBytes; g++) {
+                ToolRoundGroup group = roundGroups.get(g);
+                if (group.syntheticSource() != null) {
+                    roundGroups.set(g, new ToolRoundGroup(
+                            buildSyntheticToolItems(group.syntheticSource()), null, group.toolOutputs()));
+                    root.add("input", assembleInput(prefixItems, roundGroups, suffixItems));
+                    currentBytes = CloudPromptAssembler.payloadUtf8Bytes(root);
+                }
+            }
+            for (int cap : CloudPromptAssembler.NATIVE_TOOL_CONTENT_CAP_FALLBACKS) {
+                if (currentBytes <= maxBytes) {
+                    break;
+                }
+                boolean changed = false;
                 for (ToolRoundGroup group : roundGroups) {
                     for (JsonObject outItem : group.toolOutputs()) {
                         String cur = readString(outItem.get("output"));
                         if (cur.length() > cap) {
                             outItem.addProperty("output", truncateSafe(cur, cap) + "\n[已截断]");
+                            changed = true;
                         }
                     }
                 }
-                root.add("input", assembleInput(prefixItems, roundGroups, suffixItems));
-                if (utf8Length(root) <= maxBytes) {
-                    return root;
+                if (changed) {
+                    currentBytes = CloudPromptAssembler.payloadUtf8Bytes(root);
                 }
             }
-            while (!roundGroups.isEmpty() && utf8Length(root) > maxBytes) {
+            while (!roundGroups.isEmpty() && currentBytes > maxBytes) {
                 roundGroups.remove(0);
+                if (roundGroups.isEmpty() && "none".equals(toolChoice)) {
+                    root.remove(CloudPromptAssembler.PARAM_TOOLS);
+                    root.remove(CloudPromptAssembler.PARAM_TOOL_CHOICE);
+                }
                 root.add("input", assembleInput(prefixItems, roundGroups, suffixItems));
+                currentBytes = CloudPromptAssembler.payloadUtf8Bytes(root);
             }
         }
         return root;
@@ -196,13 +217,15 @@ final class OpenAiResponsesCodec {
         JsonElement outputEl = root.get("output");
         boolean hasOutputItems = outputEl != null && outputEl.isJsonArray() && !outputEl.getAsJsonArray().isEmpty();
         JsonElement errEl = root.get("error");
-        if ("failed".equals(status) || (errEl != null && errEl.isJsonObject() && !hasOutputItems)) {
+        if (ERROR_RESPONSE_STATUSES.contains(status)
+                || (errEl != null && errEl.isJsonObject() && !hasOutputItems)) {
             String rawMsg = (errEl != null && errEl.isJsonObject())
                     ? readString(errEl.getAsJsonObject().get("message"))
                     : "";
             String clean = sanitizeSingleLine(SecretRedactor.redact(rawMsg, apiKey), 240);
+            String statusLabel = ERROR_RESPONSE_STATUSES.contains(status) ? status : "failed";
             String msg = clean.isEmpty()
-                    ? "云端服务返回异常（status=failed），已安全中止。"
+                    ? "云端服务返回异常（status=" + statusLabel + "），已安全中止。"
                     : "云端服务返回异常：" + clean;
             throw CloudErrorCategory.PROVIDER_ERROR.toException(msg, null);
         }
@@ -222,10 +245,11 @@ final class OpenAiResponsesCodec {
                 && (rawIncompleteReason.isEmpty() || "max_output_tokens".equalsIgnoreCase(rawIncompleteReason));
 
         StringBuilder textBuf = new StringBuilder();
+        StringBuilder commentaryBuf = new StringBuilder();
         JsonArray toolCalls = new JsonArray();
         List<String> callIds = new ArrayList<>();
         Set<String> seenCallIds = new LinkedHashSet<>();
-        boolean canReplayRaw = !isIncomplete;
+        boolean canReplayRaw = "completed".equals(status);
         String lastType = "";
 
         for (JsonElement itemEl : output) {
@@ -237,7 +261,8 @@ final class OpenAiResponsesCodec {
             String type = readString(item.get("type")).trim();
             String itemStatus = readString(item.get("status")).trim().toLowerCase(Locale.ROOT);
             lastType = type;
-            if (!REPLAYABLE_ITEM_TYPES.contains(type) || "incomplete".equals(itemStatus)) {
+            if (!REPLAYABLE_ITEM_TYPES.contains(type)
+                    || (!itemStatus.isEmpty() && !"completed".equals(itemStatus))) {
                 canReplayRaw = false;
             }
             if ("reasoning".equals(type)) {
@@ -258,18 +283,25 @@ final class OpenAiResponsesCodec {
                 }
                 String msgText = extractMessageText(contentEl);
                 if (!msgText.isEmpty()) {
-                    if (!textBuf.isEmpty()) {
-                        textBuf.append('\n');
+                    boolean isCommentary = "commentary".equalsIgnoreCase(readString(item.get("phase")).trim());
+                    StringBuilder target = isCommentary ? commentaryBuf : textBuf;
+                    if (!target.isEmpty()) {
+                        target.append('\n');
                     }
-                    textBuf.append(msgText);
+                    target.append(msgText);
                 }
             } else if ("function_call".equals(type)) {
-                if (finishReasonLength && "incomplete".equals(itemStatus)) {
+                if ("incomplete".equals(itemStatus) || "in_progress".equals(itemStatus)) {
                     canReplayRaw = false;
+                    toolCalls.add(emptyToolCallStub());
                     continue;
                 }
-                String rawCallId = readString(item.get("call_id")).trim();
-                if (rawCallId.isEmpty() || !seenCallIds.add(rawCallId)) {
+                String untrimmedCallId = readString(item.get("call_id"));
+                String rawCallId = untrimmedCallId.trim();
+                if (rawCallId.isEmpty()
+                        || !rawCallId.equals(untrimmedCallId)
+                        || rawCallId.indexOf('\0') >= 0
+                        || !seenCallIds.add(rawCallId)) {
                     canReplayRaw = false;
                 } else {
                     callIds.add(rawCallId);
@@ -283,10 +315,11 @@ final class OpenAiResponsesCodec {
                 } else if (argsEl != null && argsEl.isJsonObject()) {
                     argsStr = CloudPromptAssembler.CONTEXT_GSON.toJson(argsEl);
                 } else {
-                    argsStr = finishReasonLength ? "" : "{}";
+                    argsStr = isIncomplete ? "" : "{}";
                 }
-                if (finishReasonLength && argsStr.isBlank()) {
+                if (isIncomplete && argsStr.isBlank()) {
                     canReplayRaw = false;
+                    toolCalls.add(emptyToolCallStub());
                     continue;
                 }
                 JsonObject tc = new JsonObject();
@@ -320,10 +353,11 @@ final class OpenAiResponsesCodec {
         }
         JsonObject message = new JsonObject();
         message.addProperty("role", "assistant");
-        if (textBuf.isEmpty()) {
+        StringBuilder effectiveText = textBuf.isEmpty() ? commentaryBuf : textBuf;
+        if (effectiveText.isEmpty()) {
             message.add("content", JsonNull.INSTANCE);
         } else {
-            message.addProperty("content", textBuf.toString());
+            message.addProperty("content", effectiveText.toString());
         }
         if (!toolCalls.isEmpty()) {
             message.add("tool_calls", toolCalls);
@@ -345,7 +379,7 @@ final class OpenAiResponsesCodec {
         if (canReplayRaw
                 && !callIds.isEmpty()
                 && !"reasoning".equals(lastType)
-                && utf8Length(output) <= MAX_CACHED_OUTPUT_BYTES) {
+                && CloudPromptAssembler.payloadUtf8Bytes(output) <= MAX_CACHED_OUTPUT_BYTES) {
             replayable = output.deepCopy();
         }
         return new TranslatedResponse(
@@ -354,24 +388,28 @@ final class OpenAiResponsesCodec {
                 replayable);
     }
 
-    /** Builds a bounded, secret-free cache key binding encrypted reasoning items to one key/turn/round. */
+    /** Builds a bounded, salted, secret-free cache key binding encrypted reasoning items to one key/turn/round. */
     static String outputCacheKey(
-            String capabilityKey, String apiKey, String requestId, List<String> callIds) {
-        return capabilityKey + "|" + keyFingerprint(apiKey) + "|"
+            byte[] salt, String capabilityKey, String apiKey, String requestId, List<String> callIds) {
+        String fingerprint = "";
+        if (apiKey != null && !apiKey.isEmpty()) {
+            byte[] digest = SessionCredentialStore.computeSaltedDigest(salt, capabilityKey, apiKey);
+            fingerprint = HexFormat.of().formatHex(digest, 0, 8);
+            Arrays.fill(digest, (byte) 0);
+        }
+        return capabilityKey + "|" + fingerprint + "|"
                 + (requestId == null ? "" : requestId) + "|" + String.join("\u0000", callIds);
     }
 
-    private static String keyFingerprint(String apiKey) {
-        if (apiKey == null || apiKey.isEmpty()) {
-            return "";
-        }
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(apiKey.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest, 0, 8);
-        } catch (NoSuchAlgorithmException ex) {
-            return "";
-        }
+    private static JsonObject emptyToolCallStub() {
+        // Keeps message.tool_calls non-empty for CloudReplyParser safety guards while skipping execution.
+        JsonObject tc = new JsonObject();
+        tc.addProperty("type", "function");
+        JsonObject fn = new JsonObject();
+        fn.addProperty("name", "");
+        fn.addProperty("arguments", "");
+        tc.add("function", fn);
+        return tc;
     }
 
     private static JsonArray flattenTools(JsonArray chatTools) {
@@ -404,8 +442,11 @@ final class OpenAiResponsesCodec {
         return flat;
     }
 
-    private static List<JsonObject> buildAssistantToolItems(
+    private static List<JsonObject> lookupVerbatimToolItems(
             JsonObject assistantMsg, Function<List<String>, JsonArray> rawOutputLookup) {
+        if (rawOutputLookup == null) {
+            return null;
+        }
         JsonArray toolCalls = assistantMsg.getAsJsonArray("tool_calls");
         List<String> callIds = new ArrayList<>(toolCalls.size());
         for (JsonElement tcEl : toolCalls) {
@@ -413,21 +454,25 @@ final class OpenAiResponsesCodec {
                 callIds.add(readString(tcEl.getAsJsonObject().get("id")));
             }
         }
-        if (rawOutputLookup != null && !callIds.isEmpty()) {
-            JsonArray cached = rawOutputLookup.apply(callIds);
-            if (cached != null && !cached.isEmpty()) {
-                List<JsonObject> verbatim = new ArrayList<>(cached.size());
-                for (JsonElement itemEl : cached) {
-                    if (itemEl != null && itemEl.isJsonObject()) {
-                        verbatim.add(itemEl.getAsJsonObject().deepCopy());
-                    }
-                }
-                if (!verbatim.isEmpty()) {
-                    return verbatim;
-                }
+        if (callIds.isEmpty()) {
+            return null;
+        }
+        JsonArray cached = rawOutputLookup.apply(callIds);
+        if (cached == null || cached.isEmpty()) {
+            return null;
+        }
+        List<JsonObject> verbatim = new ArrayList<>(cached.size());
+        for (JsonElement itemEl : cached) {
+            if (itemEl != null && itemEl.isJsonObject()) {
+                verbatim.add(itemEl.getAsJsonObject().deepCopy());
             }
         }
-        // Fallback without server-assigned `id` (fc_*) or `reasoning` (rs_*) so no orphan pairing occurs.
+        return verbatim.isEmpty() ? null : verbatim;
+    }
+
+    // Fallback without server-assigned `id` (fc_*) or `reasoning` (rs_*) so no orphan pairing occurs.
+    private static List<JsonObject> buildSyntheticToolItems(JsonObject assistantMsg) {
+        JsonArray toolCalls = assistantMsg.getAsJsonArray("tool_calls");
         List<JsonObject> synthetic = new ArrayList<>(toolCalls.size() + 1);
         String content = readString(assistantMsg.get("content"));
         if (!content.isBlank()) {
@@ -563,9 +608,5 @@ final class OpenAiResponsesCodec {
         }
         int end = Character.isHighSurrogate(raw.charAt(maxChars - 1)) ? maxChars - 1 : maxChars;
         return raw.substring(0, end);
-    }
-
-    private static int utf8Length(JsonElement el) {
-        return CloudPromptAssembler.CONTEXT_GSON.toJson(el).getBytes(StandardCharsets.UTF_8).length;
     }
 }

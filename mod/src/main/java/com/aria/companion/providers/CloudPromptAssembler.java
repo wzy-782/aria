@@ -35,6 +35,7 @@ import com.aria.companion.protocol.TurnToolContext;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.net.URI;
@@ -65,7 +66,8 @@ final class CloudPromptAssembler {
     static final String PARAM_TOOL_CHOICE = "tool_choice";
     static final int PLANNING_LOW_EFFORT_MAX_TOKENS = 2_048;
     private static final int NATIVE_TOOL_CONTENT_CAP_FULL = 8_000;
-    private static final int[] NATIVE_TOOL_CONTENT_CAP_FALLBACKS = {2_000, 600};
+    static final int[] NATIVE_TOOL_CONTENT_CAP_FALLBACKS = {2_000, 600};
+    private static final int RESPONSES_ENVELOPE_HEADROOM_BYTES = 256;
     static final String FINAL_ROUND_SYNTHESIS_INSTRUCTION =
             "这是本轮最后一次回复，工具已关闭。请立即基于已有结果和你的可靠知识直接给出完整回答，不要说“我去查一下/我再核对”。";
     private static final String OPENAI_API_HOST = "api.openai.com";
@@ -425,7 +427,8 @@ final class CloudPromptAssembler {
         }
         root.add("messages", messages);
 
-        int maxRequestBytes = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES;
+        int maxRequestBytes = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES
+                - (effectiveOptions.useResponsesApi() ? RESPONSES_ENVELOPE_HEADROOM_BYTES : 0);
         int currentBytes = payloadUtf8Bytes(root);
         boolean nativeRoundDropped = false;
         if (!nativeRounds.isEmpty() && currentBytes > maxRequestBytes) {
@@ -1786,7 +1789,7 @@ final class CloudPromptAssembler {
         argsObj.addProperty(key, value);
     }
 
-    private static int payloadUtf8Bytes(JsonObject root) {
+    static int payloadUtf8Bytes(JsonElement root) {
         return CONTEXT_GSON.toJson(root).getBytes(StandardCharsets.UTF_8).length;
     }
 }

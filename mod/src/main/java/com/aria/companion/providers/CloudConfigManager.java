@@ -237,6 +237,9 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
 
             boolean configChanged = !config.equals(this.currentConfig);
             this.currentConfig = config;
+            if (credentialMutated) {
+                cloudProvider.clearResponsesOutputCache();
+            }
             if (configChanged || credentialMutated) {
                 this.lastTestResult = null;
                 this.lastTestConfigSignature = "";
@@ -250,6 +253,8 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
     public void clearConfiguration() {
         synchronized (lock) {
             credentialStore.clear();
+            cloudProvider.clearResponsesOutputCache();
+            cloudProvider.clearCapabilityCache();
             this.currentConfig = CloudProviderConfig.defaults();
             this.lastTestResult = null;
             this.lastTestConfigSignature = "";

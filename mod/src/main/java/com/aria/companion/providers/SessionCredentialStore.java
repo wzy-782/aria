@@ -184,7 +184,7 @@ public final class SessionCredentialStore implements CredentialStorePort {
         activeRevision = 0L;
     }
 
-    private static byte[] computeSaltedDigest(byte[] salt, String endpointKey, String apiKey) {
+    static byte[] computeSaltedDigest(byte[] salt, String endpointKey, String apiKey) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             md.update(salt);
