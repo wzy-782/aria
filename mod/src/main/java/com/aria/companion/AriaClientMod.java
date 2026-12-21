@@ -1,5 +1,6 @@
 package com.aria.companion;
 
+import com.aria.companion.client.LocalGuideReloadListener;
 import com.aria.companion.client.dialogue.AriaSettingsScreen;
 import com.aria.companion.client.dialogue.UxClientHooks;
 import com.aria.companion.game.McClientHooks;
@@ -9,6 +10,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
 /**
@@ -19,6 +21,8 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 public final class AriaClientMod {
     public AriaClientMod(IEventBus modEventBus, ModContainer modContainer) {
         McClientHooks.registerClient(modEventBus);
+        modEventBus.addListener((RegisterClientReloadListenersEvent event) ->
+                event.registerReloadListener(new LocalGuideReloadListener()));
         UxClientHooks.registerClient(modEventBus);
         UxClientHooks.bindActionPort(McRegistrationHooks.getActionPort());
         UxClientHooks.bindCloudConfigPort(McRegistrationHooks.getCloudConfigPort());
