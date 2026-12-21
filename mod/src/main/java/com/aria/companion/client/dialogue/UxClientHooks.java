@@ -699,6 +699,26 @@ public final class UxClientHooks {
         }
 
         @Override
+        public void onTurnStatus(String requestId, String statusText) {
+            final long capturedEpoch;
+            final SessionContext pendingSession;
+            synchronized (CALLBACK_SESSION_EPOCH) {
+                capturedEpoch = CALLBACK_SESSION_EPOCH.get();
+                pendingSession = pendingCallbackSession;
+            }
+            boolean settled = capturedEpoch == appliedCallbackSessionEpoch;
+            long capturedGen = settled ? delegate.getSessionGeneration() : -1L;
+            SessionContext expectedSession = settled ? null : pendingSession;
+            runOnClientThread(() -> {
+                if (isStaleCallback(capturedEpoch, capturedGen, expectedSession)) {
+                    return;
+                }
+                syncSilentAndRegistryForCallback();
+                delegate.onTurnStatus(requestId, statusText);
+            });
+        }
+
+        @Override
         public void onSessionChanged(SessionContext newSession) {
             final long epoch;
             synchronized (CALLBACK_SESSION_EPOCH) {

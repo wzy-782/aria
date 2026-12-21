@@ -284,9 +284,17 @@ public final class AriaDialogueScreen extends Screen {
     String getStatusBannerText() {
         if (viewState.isPending()) {
             int dots = (tickCounter / 8) % 3 + 1;
-            String base = Component.translatableWithFallback(
-                            "screen.aria.dialogue.pending_speaker", "%s 正在思考…", resolveSpeakerName())
-                    .getString();
+            String pendingStatus = viewState.getPendingStatusText();
+            String base = !pendingStatus.isBlank()
+                    ? Component.translatableWithFallback(
+                                    "screen.aria.dialogue.pending_status_speaker",
+                                    "%s %s",
+                                    resolveSpeakerName(),
+                                    pendingStatus)
+                            .getString()
+                    : Component.translatableWithFallback(
+                                    "screen.aria.dialogue.pending_speaker", "%s 正在思考…", resolveSpeakerName())
+                            .getString();
             return base + " " + "·".repeat(dots);
         }
         if (viewState.isOffline()) {
@@ -601,8 +609,20 @@ public final class AriaDialogueScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == InputConstants.KEY_ESCAPE) {
-            this.onClose();
+        if (keyCode == InputConstants.KEY_C
+                && isControlHeld(modifiers)
+                && isShiftHeld(modifiers)
+                && !isAltHeld(modifiers)) {
+            return handleCopyTranscript();
+        }
+        // Screen.keyPressed handles ESC before delegating to the focused child; give an EditBox IME hook first shot.
+        if (keyCode == InputConstants.KEY_ESCAPE
+                && this.inputBox != null
+                && this.inputBox.isFocused()
+                && this.inputBox.keyPressed(keyCode, scanCode, modifiers)) {
+            return true;
+        }
+        if (super.keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
         if (isEnterKey(keyCode)
@@ -625,7 +645,7 @@ public final class AriaDialogueScreen extends Screen {
             scrollBy(Math.max(24, viewportH - 24));
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return false;
     }
 
     @Override
@@ -1261,6 +1281,25 @@ public final class AriaDialogueScreen extends Screen {
         }
     }
 
+    private boolean handleCopyTranscript() {
+        if (this.minecraft == null || this.minecraft.keyboardHandler == null) {
+            return false;
+        }
+        String transcript = viewState.formatTranscriptForCopy();
+        if (transcript.isEmpty()) {
+            return false;
+        }
+        int count = Math.min(viewState.getHistoryCount(), DialogueViewState.DEFAULT_MAX_HISTORY);
+        this.minecraft.keyboardHandler.setClipboard(transcript);
+        String notice = Component.translatableWithFallback(
+                        "screen.aria.dialogue.transcript_copied",
+                        "已复制当前对话记录（%s 条）",
+                        Integer.toString(count))
+                .getString();
+        viewState.setStatusNotice(notice);
+        return true;
+    }
+
     private void handleOpenSettings() {
         this.enterHeld = false;
         persistDraftFromInputBox();
@@ -1669,6 +1708,22 @@ public final class AriaDialogueScreen extends Screen {
         }
         Minecraft mc = Minecraft.getInstance();
         return mc != null && mc.getWindow() != null && hasShiftDown();
+    }
+
+    private static boolean isControlHeld(int modifiers) {
+        if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.getWindow() != null && hasControlDown();
+    }
+
+    private static boolean isAltHeld(int modifiers) {
+        if ((modifiers & GLFW.GLFW_MOD_ALT) != 0) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.getWindow() != null && hasAltDown();
     }
 
     private static int getBadgeBackgroundColor(ConnectionState state) {

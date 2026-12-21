@@ -44,6 +44,8 @@ public final class DialogueViewState implements DialogueUiCallback {
     private static final int MAX_CANCELLED_REQUEST_IDS = 64;
     private static final int MAX_COMPANION_SCOPES = 8;
     private static final int MAX_NARRATION_CHARS = 160;
+    static final int MAX_PENDING_STATUS_CHARS = 48;
+    static final int MAX_TRANSCRIPT_COPY_CHARS = 64_000;
     private static final String DEFAULT_SPEAKER_NAME = "Aria";
     private static final String DEFAULT_SUMMON_KEY_LABEL = "G";
     private static final String LINE_START_FORBIDDEN_PUNCT = "，。！？、；：）】》」』”’.,!?;:)";
@@ -129,6 +131,7 @@ public final class DialogueViewState implements DialogueUiCallback {
     private boolean pending = false;
     private String activeRequestId = null;
     private String explicitRequestId = null;
+    private String pendingStatusText = "";
     private boolean lastRequestCancelled = false;
     private ConnectionState connectionState = ConnectionState.OFFLINE;
     private String connectionDetail = "";
@@ -260,6 +263,38 @@ public final class DialogueViewState implements DialogueUiCallback {
         return entries.size();
     }
 
+    /**
+     * Formats up to the last {@link #DEFAULT_MAX_HISTORY} entries of the active session transcript
+     * as redacted, bounded plain text suitable for copying to the clipboard.
+     */
+    public String formatTranscriptForCopy() {
+        if (this.entries.isEmpty()) {
+            return "";
+        }
+        int skip = Math.max(0, this.entries.size() - DEFAULT_MAX_HISTORY);
+        StringBuilder out = new StringBuilder();
+        int idx = 0;
+        for (DialogueEntry entry : this.entries) {
+            if (idx++ < skip) {
+                continue;
+            }
+            String text = redactMultilineText(entry.text());
+            if (text.isEmpty()) {
+                continue;
+            }
+            if (!out.isEmpty()) {
+                out.append('\n');
+            }
+            String speaker = redactSingleLine(entry.speaker());
+            if (!speaker.isEmpty() && entry.role() != EntryRole.ACTION_RECEIPT) {
+                out.append(speaker).append(": ");
+            }
+            out.append(text);
+        }
+        return OverheadBubbleState.truncateWithEllipsis(
+                SecretRedactor.redact(out.toString()), MAX_TRANSCRIPT_COPY_CHARS);
+    }
+
     public String getDraftInput() {
         return draftInput;
     }
@@ -287,6 +322,10 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     public String getActiveRequestId() {
         return activeRequestId;
+    }
+
+    public String getPendingStatusText() {
+        return pendingStatusText;
     }
 
     public boolean wasLastRequestCancelled() {
@@ -327,6 +366,13 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     public String getStatusNotice() {
         return statusNotice;
+    }
+
+    void setStatusNotice(String message) {
+        String clean = redactSingleLine(message);
+        this.statusNotice = clean;
+        this.lastLocalControlUnavailableNotice = null;
+        notifyChanged();
     }
 
     boolean isLocalControlUnavailableNotice() {
@@ -449,6 +495,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.pending = false;
         this.activeRequestId = null;
         this.explicitRequestId = null;
+        this.pendingStatusText = "";
         this.lastRequestCancelled = false;
         this.lastSentText = null;
         this.lastSentRequestId = null;
@@ -681,6 +728,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.inSubmitDraft = true;
         this.inSubmitCloudRevision = submitRevision;
         this.stalePortDegradeRevision = -1L;
+        this.pendingStatusText = "";
         try {
             if (this.pinnedTarget != null && this.pinnedTarget.isValid()) {
                 requestId = port.sendMessage(trimmed, detailRequested, this.pinnedTarget);
@@ -717,6 +765,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.pending = false;
             this.activeRequestId = null;
             this.explicitRequestId = null;
+            this.pendingStatusText = "";
             if (seenReplyIds.contains(requestId)) {
                 this.draftInput = "";
                 clearProvisionalIfMatches(this.lastSentRequestId);
@@ -735,6 +784,9 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.lastSentText = trimmed;
         this.lastSentRequestId = requestId;
         this.lastSentCloudRevision = submitRevision;
+        if (!this.pending || !requestId.equals(this.activeRequestId)) {
+            this.pendingStatusText = "";
+        }
         this.pending = true;
         this.activeRequestId = requestId;
         this.explicitRequestId = requestId;
@@ -756,6 +808,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.pending = false;
         this.activeRequestId = null;
         this.explicitRequestId = null;
+        this.pendingStatusText = "";
         this.lastRequestCancelled = true;
         clearProvisionalIfMatches(this.lastSentRequestId);
         this.lastSentText = null;
@@ -871,6 +924,7 @@ public final class DialogueViewState implements DialogueUiCallback {
                 this.pending = false;
                 this.activeRequestId = null;
                 this.explicitRequestId = null;
+                this.pendingStatusText = "";
                 this.lastRequestCancelled = false;
             } else if (matchesLastSent && reqId.equals(this.explicitRequestId)) {
                 this.explicitRequestId = null;
@@ -989,6 +1043,7 @@ public final class DialogueViewState implements DialogueUiCallback {
                     this.pending = false;
                     this.activeRequestId = null;
                     this.explicitRequestId = null;
+                    this.pendingStatusText = "";
                 } else if (!reqId.isEmpty() && reqId.equals(this.explicitRequestId)) {
                     this.explicitRequestId = null;
                 }
@@ -1038,6 +1093,9 @@ public final class DialogueViewState implements DialogueUiCallback {
                     && !this.activeRequestId.equals(reqId)) {
                 recordCancelledRequestId(this.activeRequestId);
             }
+            if (!this.pending || (!reqId.isEmpty() && !reqId.equals(this.activeRequestId))) {
+                this.pendingStatusText = "";
+            }
             this.pending = true;
             this.activeRequestId = reqId.isEmpty() ? this.activeRequestId : reqId;
             this.lastRequestCancelled = false;
@@ -1047,6 +1105,7 @@ public final class DialogueViewState implements DialogueUiCallback {
                 this.pending = false;
                 this.activeRequestId = null;
                 this.explicitRequestId = null;
+                this.pendingStatusText = "";
             }
         }
         notifyChanged();
@@ -1145,6 +1204,24 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     @Override
+    public void onTurnStatus(String requestId, String statusText) {
+        if (this.sessionEnded || !isPending() || this.activeRequestId == null || this.activeRequestId.isBlank()) {
+            return;
+        }
+        String reqId = requestId == null ? "" : requestId.trim();
+        if (reqId.isEmpty() || !reqId.equals(this.activeRequestId)) {
+            return;
+        }
+        String clean = OverheadBubbleState.truncateWithEllipsis(
+                redactSingleLine(statusText), MAX_PENDING_STATUS_CHARS);
+        if (Objects.equals(this.pendingStatusText, clean)) {
+            return;
+        }
+        this.pendingStatusText = clean;
+        notifyChanged();
+    }
+
+    @Override
     public void onSessionChanged(SessionContext newSession) {
         if (Objects.equals(this.currentSession, newSession) && (newSession != null || this.sessionEnded)) {
             return;
@@ -1163,6 +1240,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.pending = false;
         this.activeRequestId = null;
         this.explicitRequestId = null;
+        this.pendingStatusText = "";
         this.lastRequestCancelled = false;
         this.lastSentText = null;
         this.lastSentRequestId = null;
