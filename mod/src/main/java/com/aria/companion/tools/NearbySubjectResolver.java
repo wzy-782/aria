@@ -64,10 +64,10 @@ public final class NearbySubjectResolver {
         if (ENTITY_QUESTION.matcher(text).matches()) {
             return bind(request, entities, analysis);
         }
-        if (NAMED_CREATURE.matcher(text).matches()) {
+        boolean followUp = followUp(text);
+        if (!followUp && NAMED_CREATURE.matcher(text).matches()) {
             return bind(request, List.of(), analysis);
         }
-        boolean followUp = followUp(text);
         if (!followUp && analysis.scope() != ObjectTargetingResolver.TargetingScope.EXPLICIT_SUBJECT) {
             return request;
         }
@@ -76,11 +76,14 @@ public final class NearbySubjectResolver {
         if (!followUp) {
             return !held.isEmpty() && names(text, hand) ? bind(request, held, analysis) : request;
         }
-        // Only a recent *player* turn can narrow the candidates. Do not read the assistant's
-        // answer, narration or speaker name, even when it sounds like a confident identification.
         boolean entityOnly = analysis.expectedKind() == PerceivedObjectKind.ENTITY
                 || analysis.asksBehaviorOrAggression();
+        if (isCurrentEntity(sight) && (entityOnly || text.matches(".*(?:它|这条|品种|骑|吃|喂|养|危险|安全).*"))) {
+            return bind(request, entities, analysis);
+        }
         boolean genericUse = text.startsWith("这个") && analysis.asksUsesOrCapability();
+        // Only a recent *player* turn can narrow the candidates. Do not read the assistant's
+        // answer, narration or speaker name, even when it sounds like a confident identification.
         int turns = 0;
         for (ConversationHistoryEntry entry : request.conversationHistory().reversed()) {
             if (!ConversationHistoryEntry.ROLE_USER.equals(entry.role())) {
@@ -181,6 +184,29 @@ public final class NearbySubjectResolver {
         return false;
     }
 
+    private static boolean matchesCurrentSubject(KnowledgeEvidenceBundle evidence, PerceivedObjectSnapshot selected,
+            long timestamp) {
+        var freshness = evidence.dataFreshness();
+        if (!selected.registryId().equals(evidence.resolvedSubjectId()) || freshness.observedAtMs() == null
+                || freshness.status() == EvidenceStatus.UNKNOWN || freshness.status() == EvidenceStatus.HISTORICAL_OBSERVATION
+                || evidence.externalLookupDescriptors().stream().anyMatch(d -> !selected.registryId().equals(d.registryId())
+                        || !selected.objectKind().name().equals(d.objectType()))) {
+            return false;
+        }
+        boolean sameTurn = freshness.observedAtMs() == timestamp;
+        if (selected.objectKind() != PerceivedObjectKind.ITEM) {
+            return sameTurn && evidence.perceivedObjects().equals(List.of(selected));
+        }
+        // A current recipe index is stamped at reload, not at hand capture. Legacy captures
+        // may have only the registry identity, with no live stack or lookup descriptor.
+        return (sameTurn || "local_modpack_index".equals(freshness.source()))
+                && evidence.perceivedObjects().stream().allMatch(p -> current(p)
+                        && p.objectKind() == PerceivedObjectKind.ITEM && selected.registryId().equals(p.registryId())
+                        && (p.stackCount() == 0 || p.stackCount() == selected.stackCount()
+                                && p.durabilityDamage() == selected.durabilityDamage()
+                                && p.tooltipSummaries().equals(selected.tooltipSummaries())));
+    }
+
     private static NativeTurnRequest bind(NativeTurnRequest request, List<PerceivedObjectSnapshot> candidates,
             ObjectTargetingResolver.TargetingAnalysis analysis) {
         long timestamp = request.gameContext() == null ? request.capturedAtMs() : request.gameContext().capturedAtMs();
@@ -189,13 +215,8 @@ public final class NearbySubjectResolver {
                 : (analysis.asksBehaviorOrAggression() ? "ENTITY_BEHAVIOR" : "IDENTIFY_OBJECT");
         if (candidates.size() == 1) {
             PerceivedObjectSnapshot selected = candidates.getFirst();
-            if (existing != null && existing.resolvedSubjectId().equals(selected.registryId())
-                    && Long.valueOf(timestamp).equals(existing.dataFreshness().observedAtMs())
-                    && existing.dataFreshness().status() != EvidenceStatus.HISTORICAL_OBSERVATION
-                    && existing.perceivedObjects().equals(candidates)
-                    && existing.externalLookupDescriptors().stream().anyMatch(d -> d.registryId().equals(selected.registryId())
-                            && d.objectType().equals(selected.objectKind().name()))) {
-                return request; // Keep local usage/recipe evidence for an already correct selection.
+            if (existing != null && matchesCurrentSubject(existing, selected, timestamp)) {
+                return request;
             }
             if (selected.objectKind() == PerceivedObjectKind.ITEM) {
                 kind = analysis.asksUsesOrCapability() ? "ITEM_USES" : "HELD_ITEM";

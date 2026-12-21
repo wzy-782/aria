@@ -208,7 +208,8 @@ public final class NearbyConeEntityCapture {
         if (interaction.contains("tamable") || interaction.contains("variant=") || interaction.contains("container_entity")) {
             int variant = interaction.indexOf(", variant=");
             if (variant >= 0 && sb.length() + 1 + interaction.length() > MAX_INTERACTION_HINT_CHARS) {
-                interaction = interaction.substring(0, variant); // Never report a truncated key as another variant.
+                // Keep the full public key rather than a generic category or a misleading prefix.
+                interaction = interaction.substring(variant + 2);
             }
             sb.append("，").append(interaction);
         }

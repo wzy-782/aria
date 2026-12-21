@@ -316,20 +316,24 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         Wolf wolf = new Wolf(EntityType.WOLF, level);
         wolf.setPos(4.5D, 64.0D, 8.5D);
         level.addEntity(wolf);
-        String variantKey = "astral_fauna.star_calf_breed.silver$spotted";
+        String variantKey = "astral_fauna.star_calf_breed.silver$spotted_mountain_forest_lake";
         Cow calf = new Cow(starCalfType, level) {
             @Override
             protected Component getTypeName() {
                 return Component.translatable(variantKey);
             }
         };
-        calf.setPos(6.5D, 64.0D, 8.5D);
+        // A two-digit distance and a 64-character key overflow the hint with living_entity.
+        calf.setPos(14.5D, 64.0D, 12.5D);
         level.addEntity(calf);
         List<PerceivedObjectSnapshot> nearby = NearbyConeEntityCapture.capture(level, viewer, null);
         assertEquals(2, nearby.size());
         assertTrue(nearby.getFirst().interactionHint().contains("tamable(untamed)"));
         assertTrue(nearby.getFirst().interactionHint().contains("格"));
-        assertTrue(nearby.getLast().interactionHint().contains(variantKey));
+        String hint = nearby.getLast().interactionHint();
+        assertTrue(hint.contains("variant=" + variantKey), hint);
+        assertTrue(hint.length() <= 96);
+        assertFalse(hint.contains("living_entity"));
         assertFalse(nearby.getLast().displayName().contains(variantKey));
         assertFalse(nearby.getLast().translationKey().contains(variantKey));
         assertEquals(PerceivedObjectSnapshot.AGGRESSION_UNKNOWN, nearby.getLast().behaviorOrAggressionState());

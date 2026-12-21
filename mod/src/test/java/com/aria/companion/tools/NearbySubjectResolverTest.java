@@ -4,14 +4,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.protocol.ConversationHistoryEntry;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.RecipeIngredientSpec;
+import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeSupportLevel;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import java.util.List;
@@ -165,6 +172,63 @@ class NearbySubjectResolverTest {
         assertTrue(changedTopic.knowledgeEvidence().resolvedSubjectId().isEmpty());
         assertSelected(NearbySubjectResolver.resolve(turn("怎么用？", "这个怎么用？", List.of())), HELD);
         assertSelected(NearbySubjectResolver.resolve(turn("它会攻击我吗？", "我手里是什么？", List.of(SLIME))), SLIME);
+    }
+
+    @Test
+    void classifierFollowUpIsNotAnAbsentNameAndCanPointAtANewCrosshairEntity() {
+        assertSelected(NearbySubjectResolver.resolve(turn("这只会不会攻击我？", "龙", List.of(SLIME, DRAGON))), DRAGON);
+        for (String text : List.of("这只会不会攻击我？", "它吃什么？", "这只能不能驯服？")) {
+            var req = turn(text, "史莱姆", List.of(SLIME));
+            var game = req.gameContext().withPerceptions(HELD, DRAGON, "");
+            var targeted = req.withGameContext(game).withKnowledgeEvidence(provider.resolveEvidence(SESSION, text, game));
+            assertSelected(NearbySubjectResolver.resolve(targeted), DRAGON);
+        }
+        var absent = turn("这只史莱姆会不会攻击我？", "龙", List.of(DRAGON));
+        assertTrue(NearbySubjectResolver.resolve(absent).knowledgeEvidence().resolvedSubjectId().isEmpty());
+    }
+
+    @Test
+    void legacyHandKeepsCurrentIndexUsagesEvenWithoutPerceptionOrDescriptor() {
+        var item = new ItemIdentity(HELD.registryId(), "sky", "finder", HELD.displayName(), "", List.of(), true);
+        var recipe = new RecipeRecord("sky:map", "minecraft:crafting_shaped", "sky", "crafting",
+                RecipeSupportLevel.SUPPORTED, List.of(RecipeIngredientSpec.item(0, item.itemId(), item.displayName(), 1)),
+                List.of(RecipeOutputSpec.of("sky:map", "星图", 1)), false, false, List.of(), "minecraft_recipe_manager");
+        index.updateFromCapture(new RuntimeKnowledgeCapture(1, 700, List.of(item), Map.of(), List.of(recipe),
+                List.of(), true, List.of()));
+        var req = turn("这个有什么用？", "What am I holding?", List.of());
+        var game = TurnGameContextCapture.fromMainHand(req.gameContext().mainHand());
+        var before = provider.resolveEvidence(SESSION, req.playerMessage(), game);
+        assertNull(game.heldItemPerception());
+        assertFalse(before.usages().isEmpty());
+        var after = NearbySubjectResolver.resolve(req.withGameContext(game).withKnowledgeEvidence(before)).knowledgeEvidence();
+        assertEquals("ITEM_USES", after.queryKind());
+        assertEquals(before.usages(), after.usages());
+        assertEquals(before.dataFreshness(), after.dataFreshness());
+
+        var noSnapshot = new KnowledgeEvidenceBundle("ITEM_USES", item.itemId(), DataFreshness.verifiedCurrent(1000, "hand"),
+                before.completeness(), List.of(item), List.of(recipe), before.usages(), List.of(), List.of(), List.of(),
+                List.of(), false, List.of(), List.of(), List.of());
+        var bound = NearbySubjectResolver.resolve(req.withKnowledgeEvidence(noSnapshot)).knowledgeEvidence();
+        assertEquals(List.of(recipe), bound.recipes());
+        assertEquals(before.usages(), bound.usages());
+
+        for (var freshness : List.of(DataFreshness.incomplete(1000L, "object_perception", "partial"),
+                DataFreshness.historical(1000, 1100, "local_modpack_index"),
+                DataFreshness.unknown("local_modpack_index", "missing_capture"),
+                DataFreshness.verifiedCurrent(900, "object_perception"))) {
+            var evidence = new KnowledgeEvidenceBundle("ITEM_USES", item.itemId(), freshness, before.completeness(),
+                    List.of(item), List.of(recipe), before.usages(), List.of(), List.of(), List.of(), List.of(), false,
+                    List.of(), List.of(), List.of(), List.of(HELD), List.of(), List.of());
+            var resolved = NearbySubjectResolver.resolve(req.withKnowledgeEvidence(evidence)).knowledgeEvidence();
+            if (freshness.status() == EvidenceStatus.INCOMPLETE) {
+                assertEquals(freshness, resolved.dataFreshness());
+                assertEquals(List.of(recipe), resolved.recipes());
+                assertEquals(before.usages(), resolved.usages());
+            } else {
+                assertTrue(resolved.recipes().isEmpty());
+                assertTrue(resolved.usages().isEmpty());
+            }
+        }
     }
 
     @Test
