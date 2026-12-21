@@ -9,6 +9,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,15 +25,20 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.AbstractPackResources;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.repository.PackCompatibility;
 import net.minecraft.server.packs.repository.KnownPack;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.packs.resources.PreparableReloadListener.PreparationBarrier;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.flag.FeatureFlagSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class LocalGuideReloadListenerTest {
     private static final PreparationBarrier READY = new PreparationBarrier() {
@@ -87,6 +94,98 @@ class LocalGuideReloadListenerTest {
     }
 
     @Test
+    void realHiddenChildUsesOnlyItsOwnDataBookAndClientAssets(@TempDir Path root) throws IOException {
+        String id = "mod/wisp,sibling";
+        var info = new PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT,
+                Optional.of(new KnownPack("neoforge", id, "1,2")));
+        var pack = new net.minecraft.server.packs.repository.Pack(info,
+                new PathPackResources.PathResourcesSupplier(root),
+                new net.minecraft.server.packs.repository.Pack.Metadata(Component.empty(), PackCompatibility.COMPATIBLE,
+                        FeatureFlagSet.of(), List.of(), false),
+                new PackSelectionConfig(false, net.minecraft.server.packs.repository.Pack.Position.TOP, false));
+        var child = pack.withChildren(List.of(pack.hidden())).getChildren().getFirst();
+        assertTrue(child.isHidden());
+        assertNotSame(PackSource.DEFAULT, child.getPackSource());
+        Path book = Files.createDirectories(root.resolve("assets/wisp/patchouli_books/notes/en_us"));
+        Files.writeString(Files.createDirectories(book.resolve("categories")).resolve("tools.json"), "{\"name\":\"Tools\"}");
+        Files.writeString(Files.createDirectories(book.resolve("entries")).resolve("lamp.json"), """
+                {"name":"Light","category":"wisp:tools","pages":[{"type":"text","text":"Turn the dial."}]}
+                """);
+        Path metadata = Files.createDirectories(root.resolve("data/wisp/patchouli_books/notes")).resolve("book.json");
+        Files.writeString(metadata, """
+                {"name":"Notes","use_resource_pack":true,"version":1,"i18n":false,"show_progress":true}
+                """);
+        var source = child.getPackSource();
+        var fake = PackSource.create(PackSource.NO_DECORATION, false);
+        var rejected = List.of(new Pack("wisp", id, fake), new Pack("wisp", "mod/wispy", source),
+                new Pack("wisp", id, source, Optional.empty()), new Pack("wisp", "mod/wisp,", source),
+                new Pack("wisp", id, source, Optional.of(new KnownPack("neoforge", id, ""))),
+                new Pack("wisp", id, source, Optional.of(new KnownPack("other", id, "1"))),
+                new Pack("wisp", id, source, Optional.of(new KnownPack("neoforge", "mod/wisp", "1"))));
+        var packs = new ArrayList<PackResources>();
+        packs.add(child.open());
+        packs.addAll(rejected);
+        rejected.forEach(p -> p.add("manual/en_us/other.txt", "Do not open"));
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, packs)) {
+            load(resources);
+            assertEquals("Turn the dial.", lookup("wisp:lamp", "ITEM").orElseThrow().text());
+            assertTrue(rejected.stream().allMatch(p -> p.opened.isEmpty()));
+            Path translated = Files.createDirectories(book.resolveSibling("zh_cn/entries")).resolve("lamp.json");
+            Files.writeString(translated, """
+                    {"name":"灯","category":"wisp:tools","pages":[{"type":"text","text":"旋转开\\n关。"}]}
+                    """);
+            load(resources);
+            assertEquals("旋转开关。", lookup("wisp:lamp", "ITEM").orElseThrow().text());
+            for (String pages : List.of("[]", "[{\"type\":\"text\",\"text\":\"使用\",\"title\":false}]",
+                    "[{\"type\":\"text\",\"text\":\"解\"},{\"type\":\"text\",\"text\":\"锁后使用\"}]")) {
+                Files.writeString(translated, "{\"name\":\"灯\",\"category\":\"wisp:tools\",\"pages\":" + pages + "}");
+                load(resources);
+                assertTrue(lookup("wisp:lamp", "ITEM").isEmpty(), pages);
+            }
+            Files.delete(translated);
+            Files.writeString(metadata, "{\"name\":\"Notes\",\"use_resource_pack\":true,\"secret\":true}");
+            load(resources);
+            assertTrue(lookup("wisp:lamp", "ITEM").isEmpty());
+        }
+    }
+
+    @Test
+    void unpagedManualJoinsHanWrapsBeforeCheckingEitherLanguage() {
+        Pack pack = new Pack("tide");
+        pack.add("lang/zh_cn.json", "{\"item.tide.finder\":\"寻潮针\"}");
+        pack.add("manual/zh_cn/ray.txt", "银鳐\n使用寻潮\r\n针。");
+        pack.add("manual/zh_cn/moth.txt", "隐§r\n藏：内容。");
+        pack.add("manual/en_us/moth.txt", "Moth\nOther language.");
+        pack.add("manual/zh_cn/eel.txt", "隐藏任\n务：内容。");
+        pack.add("manual/en_us/eel.txt", "Eel\nOther language.");
+        pack.add("manual/zh_cn/shell.txt", "解\n锁后使用。");
+        pack.add("manual/en_us/shell.txt", "Shell\nOther language.");
+        try (var mgr = manager(pack)) { load(mgr); }
+        var hit = lookup("tide:finder", "ITEM").orElseThrow();
+        assertEquals("银鳐", hit.title());
+        assertTrue(hit.text().contains("使用寻潮针"));
+        assertTrue(lookup("tide:eel", "ITEM").isEmpty());
+        assertTrue(lookup("tide:shell", "ITEM").isEmpty());
+        assertTrue(lookup("tide:moth", "ITEM").isEmpty());
+    }
+
+    @Test
+    void pagedAnimalGuideFindsSplitItemNamesButNeverJoinsPastVisibilityChecks() {
+        Pack pack = new Pack("tide");
+        pack.add("lang/zh_cn.json", "{\"item.tide.finder\":\"寻潮针\",\"item.tide.whistle\":\"归潮笛\"}");
+        pack.add("book/animal_dictionary/zh_cn/ray.txt",
+                "<NEWLINE>\r\r\n<NEWLINE>\n使用寻潮\r\n<NEWLINE>\n针。跟着蓝色波纹找到银鳐。");
+        pack.add("book/animal_dictionary/zh_cn/eel.txt", "<NEWLINE>隐藏任\n<NEWLINE>务：使用归潮笛。");
+        pack.add("book/animal_dictionary/en_us/eel.txt", "Eel\n归潮笛");
+        try (var mgr = manager(pack)) { load(mgr); }
+        var hit = lookup("tide:finder", "ITEM").orElseThrow();
+        assertTrue(hit.text().contains("使用寻潮针"));
+        assertTrue(hit.text().contains("波纹"));
+        assertFalse(hit.text().contains("<NEWLINE>"));
+        assertTrue(lookup("tide:whistle", "ITEM").isEmpty());
+    }
+
+    @Test
     void aRestrictedOrUnreadableManualCannotLeakThroughItsOtherLocale() {
         Pack pack = new Pack("wisp");
         pack.add("manual/en_us/orbit.txt", "Orbit\nUnl§aocked by an advancement.");
@@ -107,6 +206,62 @@ class LocalGuideReloadListenerTest {
         }
         assertEquals("夜鹰", lookup("wisp:flute", "ITEM").orElseThrow().title());
         assertEquals("", englishName("wisp:flute", "ITEM"));
+    }
+
+    @Test
+    void dataMetadataMustBeUnambiguousStrictAndPublicBeforeAnyAssetIsRead() {
+        String book = "patchouli_books/notes/book.json";
+        String entry = "patchouli_books/notes/en_us/entries/lamp.json";
+        String category = "patchouli_books/notes/en_us/categories/tools.json";
+        String valid = "{\"name\":\"Notes\",\"use_resource_pack\":true}";
+        Pack owner = new Pack("wisp");
+        Pack other = new Pack("wisp");
+        owner.add(category, "{\"name\":\"Tools\"}");
+        owner.add(entry, """
+                {"name":"Light","category":"wisp:tools","pages":[{"type":"text","text":"Turn the dial."}]}
+                """);
+        other.metadata.put(book, valid);
+        try (var resources = manager(owner, other)) {
+            load(resources);
+            assertTrue(owner.opened.isEmpty() && other.queries.isEmpty());
+            for (String bad : List.of("{", valid + "{}", "{\"name\":\"Notes\"}", valid.replace("true", "false"),
+                    valid.replace("true", "\"true\""), valid.replace("true", "false,\"use_resource_pack\":true"),
+                    valid.replace("true", "true,\"flag\":\"test\""), valid.replace("true", "true,\"i18n\":1"),
+                    valid.replace("true", "true,\"unknown\":0"), valid.replace("Notes", "需要完成进\\n度"),
+                    valid + " ".repeat(32 << 10))) {
+                owner.metadata.put(book, bad);
+                owner.queries.clear();
+                load(resources);
+                assertEquals(List.of(book), owner.queries);
+                assertTrue(owner.opened.isEmpty());
+                assertTrue(lookup("wisp:lamp", "ITEM").isEmpty());
+            }
+            assertEquals((32 << 10) + 1, owner.metadataBytes);
+            owner.add(book, valid);
+            owner.metadata.put(book, "{bad");
+            load(resources);
+            assertTrue(owner.opened.isEmpty());
+            owner.data.remove(book);
+            owner.metadata.put(book, valid);
+            // A later translation from a second otherwise valid pack invalidates the whole book.
+            other.add(entry.replace("en_us", "zh_cn"), owner.data.get(entry));
+            load(resources);
+            assertTrue(owner.opened.contains(entry));
+            assertTrue(lookup("wisp:lamp", "ITEM").isEmpty());
+            assertTrue(other.opened.isEmpty() && other.queries.isEmpty());
+            other.add(category, "{\"name\":\"Other\"}");
+            load(resources);
+            assertTrue(lookup("wisp:lamp", "ITEM").isEmpty());
+        }
+    }
+
+    @Test
+    void dataMetadataCountsTowardModFileLimitEvenWhenMissing() {
+        Pack owner = new Pack("wisp");
+        for (int i = 0; i < 520; i++) owner.add("patchouli_books/book" + i + "/en_us/entries/one.json", "{}");
+        try (var resources = manager(owner)) { load(resources); }
+        assertEquals(512, owner.queries.size());
+        assertTrue(owner.opened.isEmpty());
     }
 
     @Test
@@ -226,6 +381,9 @@ class LocalGuideReloadListenerTest {
     private static final class Pack extends AbstractPackResources {
         final String namespace;
         final Map<String, String> data = new HashMap<>();
+        final Map<String, String> metadata = new HashMap<>();
+        final List<String> queries = new ArrayList<>();
+        int metadataBytes;
         final List<String> opened = new ArrayList<>();
         Thread openedOn;
         long bytesRead;
@@ -265,7 +423,17 @@ class LocalGuideReloadListenerTest {
 
         @Override public Set<String> getNamespaces(PackType type) { return Set.of(namespace); }
         @Override public IoSupplier<InputStream> getRootResource(String... elements) { return null; }
-        @Override public IoSupplier<InputStream> getResource(PackType type, ResourceLocation location) { return null; }
+        @Override public IoSupplier<InputStream> getResource(PackType type, ResourceLocation location) {
+            assertEquals(PackType.SERVER_DATA, type);
+            assertEquals(namespace, location.getNamespace());
+            String path = location.getPath();
+            assertTrue(path.matches("patchouli_books/[a-z0-9_-]+/book\\.json"));
+            queries.add(path);
+            String value = metadata.get(path);
+            return value == null ? null : () -> new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8)) {
+                @Override public void close() { metadataBytes = pos; }
+            };
+        }
         @Override public void close() {}
     }
 }
