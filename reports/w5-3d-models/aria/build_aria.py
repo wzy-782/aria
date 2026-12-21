@@ -242,7 +242,10 @@ def main() -> None:
         shutil.copyfile(OUT_RT, MOD_RT)
         shutil.copyfile(OUT_TEX, MOD_TEX)
 
-    rep = validate(OUT_MODEL, OUT_RT, OUT_TEX, poses=get_poses(), clip_pairs=CLIP_PAIRS)
+    hair = {name for name in mb.bones if name.startswith('hair_')}
+    arms = {f'{side}_{part}' for side in ('right', 'left') for part in ('upper_arm', 'forearm', 'hand')}
+    pairs = CLIP_PAIRS + [('hair_vs_arms', hair, arms), ('hair_vs_chest', hair, {'chest'})]
+    rep = validate(OUT_MODEL, OUT_RT, OUT_TEX, poses=get_poses(), clip_pairs=pairs)
     rep["pack_stats"] = pack
     contract = _check_contract(atlas, OUT_RT, rep)
     OUT_STATS.write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")

@@ -3,24 +3,24 @@
   "errors": [],
   "warnings": [],
   "stats": {
-    "total_elements": 412,
-    "solid_cuboids": 410,
+    "total_elements": 362,
+    "solid_cuboids": 360,
     "overlay_planes": 2,
     "bones": 48,
-    "total_quads": 2462,
-    "total_triangles": 4924,
-    "visible_rest_quads": 2420,
-    "visible_rest_triangles": 4840,
+    "total_quads": 2162,
+    "total_triangles": 4324,
+    "visible_rest_quads": 2120,
+    "visible_rest_triangles": 4240,
     "texture_size": [
       512,
       512
     ],
-    "texture_sha256": "774e8fd6560a82218fc32b1015bf52c61a0f366edaa0a21c55ac4d7d982178b9",
-    "texture_bytes": 29237,
-    "runtime_json_bytes": 117908,
-    "bbmodel_bytes": 311804,
-    "used_uv_texels": 109840,
-    "uv_utilization_pct": 41.9,
+    "texture_sha256": "8dc9eddaa3a19ab8a41a79df99f25f6fbca07fa37128f32d8c59b4feec3da919",
+    "texture_bytes": 25565,
+    "runtime_json_bytes": 102259,
+    "bbmodel_bytes": 273337,
+    "used_uv_texels": 108262,
+    "uv_utilization_pct": 41.3,
     "uv_overlaps": 0,
     "median_px_per_block": 64.0,
     "face_resolution_px": [
@@ -36,11 +36,11 @@
     "bounds_min_u": [
       -7.304,
       0.0,
-      -3.658
+      -3.669
     ],
     "bounds_max_u": [
       7.304,
-      31.42,
+      31.412,
       4.743
     ],
     "height_blocks_scaled": 1.841
@@ -69,11 +69,11 @@
   "pack_stats": {
     "tex_size": 512,
     "pad": 1,
-    "islands": 2481,
-    "used_texels": 109840,
-    "padded_texels": 182450,
-    "used_pct": 41.9,
-    "padded_pct": 69.6,
-    "max_y": 365
+    "islands": 2181,
+    "used_texels": 108262,
+    "padded_texels": 175414,
+    "used_pct": 41.3,
+    "padded_pct": 66.92,
+    "max_y": 352
   }
 }

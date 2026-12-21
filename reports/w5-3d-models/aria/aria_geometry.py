@@ -151,8 +151,8 @@ def _build_skeleton(mb: ModelBuilder) -> None:
     # Neck, head, face & layered wavy hair
     mb.add_bone("neck", "chest", (0.0, 22.5, 0.05), color=5)
     mb.add_bone("head", "neck", (0.0, 23.6, 0.0), color=5)
-    mb.add_bone("brow_r", "head", (1.42, 26.86, -2.60), color=6)
-    mb.add_bone("brow_l", "head", (-1.42, 26.86, -2.60), color=6)
+    mb.add_bone("brow_r", "head", (1.44, 27.43, -2.60), color=6)
+    mb.add_bone("brow_l", "head", (-1.44, 27.43, -2.60), color=6)
     mb.add_bone("face_expr", "head", (0.0, 25.4, -2.60), color=5)
 
     mb.add_bone("hair_base", "head", (0.0, 27.0, 0.1), color=6)
@@ -195,10 +195,10 @@ def _build_head_and_face(mb: ModelBuilder) -> None:
     mb.add_cube("neck_core", "neck", (-0.96, 21.85, -0.90), (0.96, 23.95, 1.00),
                 mat="skin_neck", stage="blockout", face_tags={"north": "neck_front"})
 
-    # Bare cuboid head: 5.65 W x 5.90 H x 5.15 D (Y = 23.5..29.4)
+    # Bare cuboid head: 6.12 W x 5.90 H x 5.15 D (Y = 23.5..29.4)
     mb.add_cube(
         "head_core", "head",
-        (-2.825, 23.5, -2.60), (2.825, 29.4, 2.55),
+        (-3.06, 23.5, -2.60), (3.06, 29.4, 2.55),
         mat="skin",
         face_px={"north": FACE_BASE_PX},
         face_mats={"up": "hair_inner", "south": "hair_inner"},
@@ -208,380 +208,107 @@ def _build_head_and_face(mb: ModelBuilder) -> None:
 
     # Small sculpted ears (right ear peeks cleanly between temple lock and side-rear hair)
     for side, sgn in (("r", 1.0), ("l", -1.0)):
-        mb.add_box_c(f"ear_{side}", "head", (sgn * 3.10, 25.18, 0.02), (0.66, 1.58, 1.16),
+        mb.add_box_c(f"ear_{side}", "head", (sgn * 3.53, 25.27, -0.21), (0.66, 1.58, 1.16),
                      rot=(0.0, -sgn * 8.0, sgn * 2.5), mat="skin_ear",
                      face_tags={"east" if sgn > 0 else "west": "ear_outer"}, stage="blockout")
-        mb.add_box_c(f"ear_rim_{side}", "head", (sgn * 3.28, 25.72, 0.04), (0.34, 0.36, 0.98),
+        mb.add_box_c(f"ear_rim_{side}", "head", (sgn * 3.71, 25.81, -0.19), (0.34, 0.36, 0.98),
                      rot=(0.0, -sgn * 8.0, sgn * 2.5), mat="skin_ear", shade_bias=0.04, stage="detail")
 
     # Relaxed, straighter, mature 3D espresso-chestnut eyebrows (matches aria_head.png)
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         bn = f"brow_{side}"
-        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.16, 26.86, -2.60), (1.06, 0.38, 0.26),
-                     rot=(0.0, 0.0, sgn * 1.5), mat="brow", no_shadow=True, stage="detail")
-        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 1.94, 26.85, -2.58), (0.68, 0.33, 0.25),
-                     rot=(0.0, 0.0, -sgn * 3.5), mat="brow", no_shadow=True, stage="detail")
+        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.32, 27.438, -2.595), (1.05, 0.33, 0.26),
+                     rot=(0.0, 0.0, -sgn * 2.0), mat="brow", no_shadow=True, stage="detail")
+        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 2.11, 27.382, -2.565), (0.78, 0.26, 0.26),
+                     rot=(0.0, 0.0, -sgn * 9.0), mat="brow", no_shadow=True, stage="detail")
 
-    # UV-switched cutout expression planes (0.06 u proud of head_core.north -> zero z-fight)
+    # UV-switched cutout expression planes (0.05 u proud of head_core.north -> zero z-fight)
     mb.add_plane_north(
         "face_eyes", "face_expr",
-        -2.74, 24.80, 2.74, 26.52, -2.66,
+        -2.99, 25.05, 2.99, 27.04, -2.65,
         px=EYE_SPRITE_PX, uv_slot="eyes", tag="eyes:gentle_smile", stage="detail",
     )
     mb.add_plane_north(
         "face_mouth", "face_expr",
-        -1.30, 23.72, 1.30, 24.78, -2.66,
+        -1.26, 23.94, 1.26, 24.96, -2.65,
         px=MOUTH_SPRITE_PX, uv_slot="mouth", tag="mouth:gentle_smile", stage="detail",
     )
 
 
 def _build_hair(mb: ModelBuilder) -> None:
-    """Lush wavy deep-chestnut hair with stepped crown, centered lock, swept bangs, and right-nape gather."""
+    """Recessed chestnut core under the side-swept outer locks."""
     # --- 1. Inner dark-chestnut skull cap (prevents bald gaps between rotated locks) ---
     mb.add_cube("hair_cap_top", "hair_base", (-3.12, 28.85, -2.42), (3.12, 30.32, 2.82),
                 mat="hair_inner", ppu=3.0, shade_bias=-0.04, stage="blockout")
-    mb.add_cube("hair_cap_dome", "hair_base", (-2.55, 30.05, -1.95), (2.55, 30.90, 2.25),
+    mb.add_cube("hair_cap_dome", "hair_base", (-2.55, 30.05, -1.95), (2.55, 30.56, 2.25),
                 mat="hair", ppu=3.5, shade_bias=0.04, stage="blockout")
-    mb.add_cube("hair_cap_back", "hair_base", (-3.14, 23.55, 0.72), (3.14, 29.45, 3.22),
+    mb.add_cube("hair_cap_back", "hair_base", (-3.14, 23.95, 0.72), (3.14, 29.45, 3.22),
                 mat="hair_inner", ppu=3.0, shade_bias=-0.12, stage="blockout")
     mb.add_cube("hair_cap_side_r", "hair_base", (2.52, 26.05, -2.18), (3.38, 29.36, 2.62),
                 mat="hair_inner", ppu=3.0, shade_bias=-0.08, stage="blockout")
     mb.add_cube("hair_cap_side_l", "hair_base", (-3.38, 26.05, -2.18), (-2.52, 29.36, 2.62),
                 mat="hair_inner", ppu=3.0, shade_bias=-0.08, stage="blockout")
-    mb.add_cube("hair_cap_nape", "hair_base", (-2.42, 23.28, 1.32), (2.68, 24.95, 3.04),
-                mat="hair_inner", ppu=3.0, shade_bias=-0.18, stage="blockout")
-    # High dark hairline bar leaving clean open forehead above both brows (y < 28.65)
-    mb.add_box_c("hair_line_front", "hair_base", (0.0, 29.10, -2.44), (5.82, 0.86, 0.90),
-                 rot=(8.0, 0.0, 0.0), mat="hair_inner", ppu=3.0, shade_bias=-0.08, stage="blockout")
 
-    # --- 2. Rounded, stepped wavy parted crown (target maxY ~31.3-31.4 u -> ~1.84 b) ---
-    crown_slabs = [
-        # Iconic bold front-center stepped crest block (aria_head.png!)
-        ("crown_front_c", (0.04, 30.48, -1.78), (2.62, 1.04, 2.48), (8.0, 1.0, 1.5), 0.11, "hair_hi"),
-        ("crown_mid_c", (0.06, 30.78, 0.12), (2.52, 0.92, 3.05), (-4.0, 2.0, 1.0), 0.10, "hair"),
-        # Stepped right & left parted crown waves
-        ("crown_r1", (1.68, 30.34, -0.78), (1.96, 1.08, 3.65), (2.0, 5.0, -15.0), 0.07, "hair"),
-        ("crown_l1", (-1.62, 30.28, -0.72), (1.94, 1.06, 3.58), (2.0, -5.0, 16.0), 0.06, "hair"),
-        ("crown_r2", (2.82, 29.52, -0.10), (1.62, 1.42, 4.02), (-4.0, 7.0, -28.0), 0.03, "hair"),
-        ("crown_l2", (-2.78, 29.46, -0.06), (1.58, 1.38, 3.94), (-4.0, -7.0, 28.0), 0.02, "hair"),
-        # Front-corner stepped wavy blocks framing the parted bangs
-        ("crown_fr", (1.76, 29.78, -2.22), (1.76, 1.22, 1.56), (10.0, -8.0, -14.0), 0.05, "hair"),
-        ("crown_fl", (-1.74, 29.72, -2.18), (1.72, 1.20, 1.54), (10.0, 8.0, 14.0), 0.05, "hair"),
-        # Upper-side stepped blocky puffs (gives aria_head.png's rich layered silhouette)
-        ("crown_side_r", (3.58, 28.44, 0.34), (1.42, 1.94, 3.42), (-6.0, 6.0, -20.0), 0.02, "hair"),
-        ("crown_side_l", (-3.48, 28.38, 0.30), (1.36, 1.88, 3.30), (-6.0, -6.0, 20.0), 0.01, "hair"),
-        ("crown_temple_r", (3.30, 28.62, -1.28), (1.32, 1.64, 1.98), (4.0, -10.0, -18.0), 0.03, "hair"),
-        ("crown_temple_l", (-3.22, 28.54, -1.24), (1.28, 1.58, 1.92), (4.0, 10.0, 18.0), 0.02, "hair"),
-        # Rounded rear crown dome (plus upper-rear corner fillers for seamless 3/4 back)
-        ("crown_back_c", (0.04, 30.18, 2.24), (2.28, 1.32, 1.98), (-30.0, 2.0, -3.0), 0.06, "hair"),
-        ("crown_back_r", (1.68, 29.92, 2.12), (2.06, 1.42, 2.02), (-28.0, 10.0, -14.0), 0.04, "hair"),
-        ("crown_back_l", (-1.62, 29.88, 2.10), (2.04, 1.40, 2.00), (-28.0, -10.0, 12.0), 0.03, "hair"),
-        ("crown_corner_br", (2.82, 28.52, 2.38), (1.72, 1.92, 1.82), (-18.0, 20.0, -14.0), 0.02, "hair"),
-        ("crown_corner_bl", (-2.76, 28.50, 2.32), (1.66, 1.86, 1.76), (-18.0, -20.0, 14.0), 0.01, "hair"),
-    ]
-    for nm, ctr, sz, rot, bias, mat in crown_slabs:
-        mb.add_box_c(nm, "hair_base", ctr, sz, rot=rot, mat=mat, shade_bias=bias,
-                     stage="blockout" if nm in ("crown_front_c", "crown_r2", "crown_l2") else "detail")
 
-    # Smooth blended wavy crest ridge on hair_crown_tuft (keeps maxY ~31.35 u, no boxy brick seam)
-    mb.add_box_c("tuft_crest_f", "hair_crown_tuft", (0.08, 30.92, -0.92), (2.18, 0.56, 2.02),
-                 rot=(6.0, 2.0, -2.0), mat="hair_hi", shade_bias=0.08, stage="detail")
-    mb.add_box_c("tuft_crest_b", "hair_crown_tuft", (-0.08, 30.94, 0.68), (2.04, 0.54, 1.98),
-                 rot=(-10.0, -3.0, 2.5), mat="hair", shade_bias=0.07, stage="detail")
+def _build_locks(mb: ModelBuilder) -> None:
 
-    # --- 3. Bold centered tapered forehead lock + swept curved side bangs (both brows unobstructed!) ---
-    mb.add_lock_chain(
-        "bang_c_main", "hair_bang_c", (-0.02, 29.98, -2.78),
-        [
-            (1.22, 1.34, 0.80, (7.0, 0.0, -2.0), 0.04),
-            (1.06, 1.22, 0.70, (3.0, 2.0, 2.0), 0.09),
-            (0.82, 0.96, 0.56, (-4.0, 3.0, 6.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.32, stage="blockout",
-    )
-    # Recessed dark part creases flanking center lock
-    mb.add_box_c("bang_c_part_r", "hair_bang_c", (0.68, 29.36, -2.68), (0.68, 1.08, 0.56),
-                 rot=(6.0, 0.0, 10.0), mat="hair_inner", shade_bias=-0.04, stage="detail")
-    mb.add_box_c("bang_c_part_l", "hair_bang_c", (-0.72, 29.36, -2.68), (0.68, 1.08, 0.56),
-                 rot=(6.0, 0.0, -10.0), mat="hair_inner", shade_bias=-0.04, stage="detail")
+    def lock(name, bone, center, size, angles, tone):
+        mb.add_box_c(name, 'hair_' + bone, center, size, rot=angles, mat='hair', shade_bias=tone, ppu=4, stage='blockout' if bone == 'base' else 'detail')
 
-    # Right swept side bang: arches high above brow_r, then sweeps outward & curls right above ear_r!
-    mb.add_lock_chain(
-        "bang_r_main", "hair_bang_r", (0.98, 29.88, -2.76),
-        [
-            (1.28, 1.38, 0.86, (8.0, -6.0, 32.0), 0.04),
-            (1.24, 1.38, 0.84, (4.0, -14.0, 42.0), 0.09),
-            (1.10, 1.32, 0.80, (-2.0, -28.0, 62.0), 0.12),
-            (0.88, 1.08, 0.72, (-10.0, -42.0, 76.0), 0.10),
-        ],
-        mat="hair_hi", overlap=0.34, stage="blockout",
-    )
-    # Deeper backing layer giving the right swept bang chunky 3D volume above the ear
-    mb.add_lock_chain(
-        "bang_r_sub", "hair_bang_r", (2.18, 29.22, -2.28),
-        [
-            (1.26, 1.36, 0.98, (4.0, -14.0, 26.0), -0.02),
-            (1.16, 1.32, 0.94, (-2.0, -26.0, 48.0), 0.04),
-            (0.92, 1.05, 0.88, (-8.0, -38.0, 68.0), 0.06),
-        ],
-        mat="hair", overlap=0.32, stage="detail",
-    )
-    # Crisp horizontal wave ridge sweeping back over the top of the right ear (aria_head.png!)
-    mb.add_box_c("bang_r_ear_sweep", "hair_bang_r", (3.72, 26.78, -0.82), (0.86, 0.96, 2.08),
-                 rot=(-10.0, -16.0, 14.0), mat="hair", shade_bias=0.06, stage="detail")
+    # Shape the crest with one broad bridge so the dark inner cap never shows from above.
+    lock('part_shadow', 'base', (0, 29.47, -2.32), (5.72, 1.18, 1.14), (7, 1, 2), 1)
+    lock('part_arch', 'crown_tuft', (0.09, 30.41, -1.13), (2.78, 1.04, 3.69), (4, -2, -1), 3)
+    lock('part_return', 'base', (0.1, 30.35, 1.66), (2.72, 1.29, 2.43), (-14, 4, 3), 3)
+    lock('part_bridge', 'base', (0.15, 30.73, 0.12), (2.49, 0.62, 2.35), (1, 8, -2), 3)
+    for (side, s) in [('r', 1), ('l', -1)]:
+        flare = 'flare_' + side
+        lock('part_' + side, 'base', (1.82 * s, 29.78, -0.36), (2.08, 2.02, 4.14), (4, 6 * s, -4 * s), 3)
+        lock('fold_' + side, 'base', (2.78 * s, 29.04, -0.16), (1.65, 2.46, 3.8), (2, 7 * s, -6 * s), 3)
+        lock('fold_rear_' + side, 'base', (2.36 * s, 29.01, 1.91), (2.2, 2.25, 2.24), (-12, 7 * s, -22 * s), 2)
+        lock('temple_' + side, 'base', (3.34 * s, 28.27, -0.39), (1.52, 2.34, 2.44), (4, 14 * s, -10 * s), 3)
+        lock('rise_' + side, flare, (3.75 * s, 27.19, 1.43), (1.46, 3.03, 2.14), (-2, 12 * s, -6 * s), 3)
+        lock('roll_' + side, 'base', (3.32 * s, 28.76, 1.13), (1.23, 2.28, 1.59), (-4, 6 * s, -17 * s), 3)
+        lock('turn_' + side, flare, (3.88 * s, 25.42, 1.47), (1.5, 1.81, 1.9), (-7, 10 * s, 5 * s), 2)
+        lock('nape_' + side, flare, (3.1 * s, 24.73, 1.57), (1.6, 1.27, 2.09), (-9, 18 * s, 26 * s), 1)
+        lock('tuck_' + side, flare, (3.19 * s, 25.64, 0.98), (1.15, 2.13, 1.21), (12, -10 * s, -8 * s), 0)
+    lock('soft_flick', 'flare_r', (4.49, 25.26, 2.21), (1.35, 1.16, 1.52), (1, -2, 3), 3)
+    lock('soft_return', 'flare_r', (3.98, 24.86, 2.25), (1.28, 1.07, 1.46), (6, 8, 14), 2)
+    for (i, (x, y, z, width, slant)) in enumerate([(-2.72, 28.55, 2.56, 1.59, 12), (-1.37, 28.86, 3.0, 1.82, 18), (0.02, 29.13, 3.08, 1.85, 20), (1.58, 28.69, 2.94, 1.77, 15), (2.85, 28.17, 2.4, 1.5, 4)]):
+        lock(f'sweep_{i}', 'back_upper', (x, y, z), (width, 3.86, 1.64), (-19, x * 8, slant), 2 + i % 2)
+        lock(f'ridge_{i}', 'back_upper', (x + 0.26, y - 1.88, z + 0.38), (width + 0.12, 2.45, 1.48), (4, x * 9, slant + 11), 3 - i % 2)
+    lock('return_wave', 'back_upper', (3.23, 27.74, 2.69), (1.39, 2.68, 1.74), (-9, 24, 12), 3)
+    for (i, (x, y, z, angle)) in enumerate([(-2.52, 25.64, 2.72, 44), (-1.24, 25.26, 3.24, 49), (0.24, 25.16, 3.43, 52), (1.43, 25.14, 3.25, 38), (2.61, 25.39, 2.69, 22)]):
+        lock(f'wrap_{i}', 'back_lower', (x, y + 0.31, z), (1.53, 2.84, 1.39), (16, x * 9, angle), 1 + i % 2)
+    lock('nape_under', 'back_lower', (0.64, 24.5, 2.77), (4.24, 1.23, 1.37), (16, 8, -4), 0)
+    lock('gather', 'back_lower', (2.36, 24.57, 1.82), (1.78, 1.36, 2.04), (18, 22, 15), 2)
 
-    # Left swept side bang: arches cleanly above brow_l, then cascades into the iconic outer wavy C-curl!
-    mb.add_lock_chain(
-        "bang_l_main", "hair_bang_l", (-1.04, 29.82, -2.74),
-        [
-            (1.26, 1.36, 0.84, (8.0, 6.0, -34.0), 0.04),
-            (1.22, 1.36, 0.82, (4.0, 14.0, -45.0), 0.08),
-            (1.06, 1.38, 0.78, (0.0, 18.0, -32.0), 0.10),
-            (0.88, 1.32, 0.72, (2.0, 16.0, -18.0), 0.11),
-            (0.66, 1.12, 0.62, (4.0, 12.0, 12.0), 0.12),
-        ],
-        mat="hair_hi", overlap=0.34, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "bang_l_sub", "hair_bang_l", (-2.22, 29.18, -2.24),
-        [
-            (1.24, 1.36, 0.96, (4.0, 14.0, -26.0), -0.02),
-            (1.12, 1.34, 0.92, (0.0, 20.0, -38.0), 0.04),
-        ],
-        mat="hair", overlap=0.30, stage="detail",
-    )
-    # Soft outer wavy flick on the left temple matching aria_head.png's stepped curl
-    mb.add_box_c("bang_l_wave_step", "hair_bang_l", (-3.88, 26.82, -1.32), (0.94, 1.18, 1.32),
-                 rot=(2.0, 16.0, -24.0), mat="hair", shade_bias=0.05, stage="detail")
-
-    # --- 4. Cheek-framing side locks (ear_r kept cleanly uncovered at Z = -0.45..+0.65!) ---
-    mb.add_lock_chain(
-        "side_r_cheek", "hair_side_r", (2.98, 26.72, -1.78),
-        [
-            (0.88, 1.38, 1.18, (3.0, -6.0, 3.0), -0.02),
-            (0.84, 1.34, 1.12, (4.0, -8.0, 1.0), 0.03),
-            (0.68, 1.18, 0.88, (5.0, -10.0, -2.0), 0.07),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    # Subtle forward-stepped jaw strand (aria_head.png shows a crisp blocky drop past right jaw)
-    mb.add_lock_chain(
-        "side_r_jaw", "hair_side_r", (2.94, 24.98, -2.14),
-        [
-            (0.66, 1.18, 0.76, (4.0, -8.0, 2.0), 0.06),
-            (0.56, 0.98, 0.64, (3.0, -10.0, -3.0), 0.08),
-        ],
-        mat="hair_hi", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("side_r_inner", "hair_side_r", (2.78, 25.55, -1.26), (0.54, 2.25, 0.56),
-                 rot=(0.0, -6.0, 3.0), mat="hair_inner", ppu=3.0, shade_bias=-0.14, stage="detail")
-
-    # Left cheek-framing inner lock curling gently past the jawline (Y ~ 23.0)
-    mb.add_lock_chain(
-        "side_l_cheek", "hair_side_l", (-2.98, 26.70, -1.72),
-        [
-            (0.90, 1.42, 1.22, (3.0, 6.0, -5.0), -0.02),
-            (0.84, 1.38, 1.14, (4.0, 8.0, -4.0), 0.03),
-            (0.68, 1.16, 0.92, (5.0, 10.0, 4.0), 0.07),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "side_l_inner", "hair_side_l", (-2.80, 26.15, -1.02),
-        [
-            (0.62, 1.48, 0.78, (0.0, 6.0, -4.0), -0.14),
-            (0.54, 1.28, 0.68, (2.0, 8.0, 2.0), -0.10),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-    # Soft wavy left mid-side strand partially framing left ear and sweeping down-back
-    mb.add_lock_chain(
-        "side_l_wave", "hair_side_l", (-3.32, 26.75, -0.45),
-        [
-            (0.96, 1.38, 1.18, (-8.0, 10.0, -14.0), 0.00),
-            (0.84, 1.32, 1.06, (-10.0, 14.0, -4.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-
-    # --- 5. Rounded, chunky, wavy side-rear volume (behind ears; softer & heavier than Ember!) ---
-    # Right side (leaves ear_r open, adds subtle stepped wave flick, then gathers down into braid root)
-    mb.add_lock_chain(
-        "flare_r_up", "hair_flare_r", (3.28, 28.15, 0.85),
-        [
-            (1.36, 1.62, 1.68, (-8.0, 6.0, 22.0), 0.02),
-            (1.28, 1.56, 1.54, (-10.0, 8.0, 12.0), 0.05),
-            (1.06, 1.28, 1.32, (-4.0, 6.0, -10.0), 0.00),
-        ],
-        mat="hair", overlap=0.34, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_r_mid", "hair_flare_r", (3.08, 27.65, 1.95),
-        [
-            (1.34, 1.65, 1.48, (-14.0, 16.0, 20.0), -0.01),
-            (1.22, 1.58, 1.36, (-12.0, 18.0, 10.0), 0.03),
-            (1.04, 1.32, 1.18, (2.0, 14.0, -12.0), -0.04),
-        ],
-        mat="hair", overlap=0.32, stage="blockout",
-    )
-    # Playful small outward-stepping wavy tuft on right-rear (visible at far left of aria_head.png!)
-    mb.add_lock_chain(
-        "flare_r_flick", "hair_flare_r", (3.65, 25.85, 1.25),
-        [
-            (1.02, 1.18, 1.12, (-6.0, 8.0, 38.0), 0.01),
-            (0.84, 0.92, 0.94, (-8.0, 12.0, 56.0), 0.05),
-        ],
-        mat="hair", overlap=0.30, stage="detail",
-    )
-    # Deep recessed inner wave behind ear_r & lower curving gather feeding the braid
-    mb.add_lock_chain(
-        "flare_r_low", "hair_flare_r", (2.92, 25.55, 1.18),
-        [
-            (1.26, 1.42, 1.32, (4.0, 4.0, 14.0), -0.06),
-            (1.18, 1.28, 1.24, (18.0, -6.0, -6.0), -0.02),
-        ],
-        mat="hair", overlap=0.30, stage="detail",
-    )
-    mb.add_box_c("flare_r_deep", "hair_flare_r", (2.82, 24.85, 1.18), (1.02, 2.05, 1.18),
-                 rot=(2.0, 0.0, 6.0), mat="hair_inner", shade_bias=-0.16, stage="detail")
-
-    # Left side (rounded wavy volume sweeping gently down & back toward the rear gather)
-    mb.add_lock_chain(
-        "flare_l_up", "hair_flare_l", (-3.22, 28.10, 0.85),
-        [
-            (1.32, 1.58, 1.62, (-10.0, -6.0, -20.0), 0.01),
-            (1.22, 1.52, 1.48, (-12.0, -10.0, -10.0), 0.04),
-            (1.02, 1.26, 1.26, (-8.0, -14.0, 12.0), -0.02),
-        ],
-        mat="hair", overlap=0.34, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_l_mid", "hair_flare_l", (-3.02, 27.60, 1.92),
-        [
-            (1.30, 1.62, 1.46, (-14.0, -16.0, -18.0), -0.02),
-            (1.18, 1.54, 1.32, (-12.0, -20.0, -4.0), 0.02),
-            (1.00, 1.34, 1.14, (-6.0, -24.0, 20.0), -0.05),
-        ],
-        mat="hair", overlap=0.32, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_l_flick", "hair_flare_l", (-3.48, 25.95, 1.18),
-        [
-            (0.96, 1.16, 1.08, (-10.0, -10.0, -28.0), 0.01),
-            (0.78, 0.90, 0.88, (-12.0, -14.0, -12.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "flare_l_low", "hair_flare_l", (-2.84, 25.45, 1.35),
-        [
-            (1.22, 1.38, 1.26, (-12.0, -12.0, -6.0), -0.08),
-            (1.06, 1.30, 1.12, (-10.0, -22.0, 18.0), -0.06),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("flare_l_deep", "hair_flare_l", (-2.72, 24.85, 1.22), (0.98, 1.98, 1.14),
-                 rot=(-4.0, 0.0, -6.0), mat="hair_inner", shade_bias=-0.16, stage="detail")
-
-    # --- 6. Lush organic wavy rear hair sweeping diagonally toward the right nape (+X)! ---
-    # Note: Rz(+deg) swings a hanging (-Y) lock toward +X (character's right nape).
-    # Long, staggered 3-segment sweeping ribbons (NO flat shingled horizontal rows!).
-    upper_ribbons = [
-        ("back_rib_0", (-2.38, 29.55, 2.22), [
-            (1.52, 1.72, 1.12, (-20.0, -18.0, -4.0), 0.01),
-            (1.48, 1.88, 1.16, (-8.0, -14.0, 16.0), 0.04),
-            (1.32, 1.76, 1.04, (6.0, -8.0, 34.0), -0.01),
-        ], "hair", "blockout"),
-        ("back_rib_1", (-1.32, 29.98, 2.52), [
-            (1.76, 1.86, 1.18, (-22.0, -8.0, 4.0), 0.05),
-            (1.68, 2.02, 1.22, (-10.0, -4.0, 22.0), 0.08),
-            (1.46, 1.92, 1.08, (4.0, 2.0, 38.0), 0.02),
-        ], "hair", "detail"),
-        ("back_rib_2", (-0.18, 30.18, 2.68), [
-            (1.58, 1.64, 1.22, (-24.0, 2.0, 8.0), 0.08),
-            (1.54, 1.96, 1.24, (-12.0, 6.0, 24.0), 0.10),
-            (1.38, 1.82, 1.10, (4.0, 10.0, 36.0), 0.04),
-        ], "hair_hi", "blockout"),
-        ("back_rib_3", (0.98, 30.04, 2.60), [
-            (1.78, 1.92, 1.18, (-22.0, 10.0, 10.0), 0.05),
-            (1.66, 1.98, 1.20, (-10.0, 12.0, 20.0), 0.07),
-            (1.48, 1.78, 1.08, (6.0, 14.0, 26.0), 0.02),
-        ], "hair", "detail"),
-        ("back_rib_4", (2.18, 29.62, 2.30), [
-            (1.56, 1.74, 1.14, (-20.0, 18.0, 12.0), 0.02),
-            (1.50, 1.86, 1.16, (-8.0, 20.0, 14.0), 0.05),
-            (1.36, 1.68, 1.08, (8.0, 18.0, 8.0), 0.00),
-        ], "hair", "blockout"),
-    ]
-    for nm, root, segs, mat, stg in upper_ribbons:
-        mb.add_lock_chain(nm, "hair_back_upper", root, segs, mat=mat, overlap=0.38, stage=stg)
-
-    # Raised sculpted wavy accent locks breaking up the rear-mid volume with diagonal S-flow
-    mb.add_lock_chain(
-        "back_wave_hi_l", "hair_back_upper", (-1.88, 28.05, 3.08),
-        [
-            (1.22, 1.72, 0.92, (-12.0, -10.0, 28.0), 0.07),
-            (1.12, 1.82, 0.86, (2.0, -2.0, 46.0), 0.10),
-        ],
-        mat="hair_hi", overlap=0.34, stage="detail",
-    )
-    mb.add_lock_chain(
-        "back_wave_hi_c", "hair_back_upper", (0.12, 28.25, 3.26),
-        [
-            (1.28, 1.78, 0.94, (-14.0, 6.0, 26.0), 0.08),
-            (1.16, 1.76, 0.88, (4.0, 14.0, 42.0), 0.11),
-        ],
-        mat="hair_hi", overlap=0.34, stage="detail",
-    )
-    mb.add_lock_chain(
-        "back_wave_hi_r", "hair_back_upper", (1.72, 27.95, 2.98),
-        [
-            (1.20, 1.62, 0.92, (-10.0, 18.0, 16.0), 0.05),
-            (1.10, 1.56, 0.88, (8.0, 22.0, 22.0), 0.08),
-        ],
-        mat="hair", overlap=0.32, stage="detail",
-    )
-
-    # Lower-back sweeping gather strands: flow strongly from left (-X) & center into right nape (+X)!
-    lower_sweeps = [
-        ("back_sw_0", (-2.42, 25.85, 2.48), [
-            (1.42, 1.88, 1.06, (-8.0, -14.0, 38.0), -0.06),
-            (1.32, 1.98, 1.04, (2.0, -4.0, 56.0), -0.03),
-            (1.18, 1.72, 0.98, (8.0, 6.0, 68.0), -0.01),
-        ]),
-        ("back_sw_1", (-1.18, 25.55, 2.92), [
-            (1.52, 1.92, 1.12, (-6.0, -4.0, 48.0), -0.03),
-            (1.40, 1.96, 1.08, (6.0, 8.0, 62.0), 0.01),
-        ]),
-        ("back_sw_2", (0.22, 25.42, 3.06), [
-            (1.56, 1.86, 1.16, (-4.0, 8.0, 44.0), 0.00),
-            (1.44, 1.82, 1.12, (12.0, 18.0, 56.0), 0.04),
-        ]),
-        ("back_sw_3", (1.48, 25.35, 2.78), [
-            (1.48, 1.66, 1.16, (6.0, 16.0, 32.0), 0.01),
-            (1.38, 1.54, 1.14, (22.0, 22.0, 28.0), 0.04),
-        ]),
-        ("back_sw_nape_l", (-1.95, 24.45, 2.38), [
-            (1.24, 1.72, 0.98, (-2.0, -8.0, 54.0), -0.11),
-            (1.18, 1.68, 0.96, (4.0, 4.0, 68.0), -0.08),
-        ]),
-    ]
-    for nm, root, segs in lower_sweeps:
-        mb.add_lock_chain(nm, "hair_back_lower", root, segs, mat="hair", overlap=0.36, stage="detail")
-
-    # Plump overlapping gathered root locks on hair_back_lower & hair_base bridging into braid_upper
-    # (keeps the nape-to-braid join lush across +-35 deg head turns without detaching!)
-    mb.add_box_c("nape_gather_0", "hair_back_lower", (2.52, 23.72, 1.78), (1.72, 1.48, 1.68),
-                 rot=(22.0, 24.0, 26.0), mat="hair", shade_bias=0.02, stage="blockout")
-    mb.add_box_c("nape_gather_1", "hair_back_lower", (2.88, 23.48, 1.05), (1.62, 1.42, 1.74),
-                 rot=(32.0, 14.0, 16.0), mat="hair", shade_bias=0.04, stage="detail")
-    mb.add_box_c("nape_gather_2", "hair_base", (2.42, 23.58, 1.12), (1.48, 1.32, 1.58),
-                 rot=(24.0, 18.0, 12.0), mat="hair_inner", shade_bias=-0.06, stage="detail")
-    mb.add_box_c("nape_gather_3", "hair_back_lower", (1.68, 23.82, 2.28), (1.68, 1.24, 1.38),
-                 rot=(10.0, 18.0, -20.0), mat="hair", shade_bias=-0.02, stage="detail")
-    # Soft lower-left rear fill lock eliminating any dark recessed pocket on 3/4 rear
-    mb.add_box_c("back_fill_l", "hair_back_lower", (-2.38, 24.48, 2.42), (1.48, 1.82, 1.22),
-                 rot=(-4.0, -20.0, 26.0), mat="hair", shade_bias=-0.05, stage="detail")
+    # Portrait B: long, sloping part and a loose curl opposite the braid.
+    lock('fringe_root', 'bang_c', (-0.51, 29.55, -2.79), (1.64, 1.74, 1.12), (9, 2, 24), 4)
+    lock('fringe_end', 'bang_c', (0.36, 29.06, -3.06), (1.12, 2.43, 1.04), (2, 5, 51), 4)
+    lock('curl_r', 'bang_r', (1.99, 28.42, -2.9), (1.0, 2.38, 1.05), (-3, -6, 67), 4)
+    lock('curl_fold_r', 'bang_r', (3.34, 27.63, -2.73), (1.13, 1.77, 1.07), (-5, -11, 51), 3)
+    lock('curl_l', 'bang_l', (-1.83, 28.98, -2.82), (1.41, 2.43, 1.3), (4, 9, -35), 3)
+    lock('curl_fold_l', 'bang_l', (-2.87, 28.14, -2.92), (1.03, 2.02, 0.96), (4, 14, -27), 5)
+    lock('fall', 'bang_c', (-0.3, 28.67, -2.84), (0.52, 2.11, 0.6), (6, 5, 26), 3)
+    lock('temple_fold', 'bang_r', (2.68, 28.88, -2.08), (1.68, 2.65, 1.76), (6, -8, 12), 3)
+    lock('ear_arch', 'bang_r', (3.55, 27.02, -1.12), (1.32, 1.17, 3.3), (-3, -5, 5), 4)
+    lock('temple_fall', 'bang_l', (-3.48, 27.73, -2.11), (1.56, 1.85, 2.2), (7, 14, -18), 4)
+    lock('wave_outer', 'bang_l', (-4.04, 26.69, -2.2), (1.08, 1.87, 1.34), (-4, 12, -27), 3)
+    lock('wave_end', 'bang_l', (-4.82, 25.31, -2.35), (0.56, 2.42, 0.87), (3, 8, -5), 4)
+    for (side, s) in [('r', 1), ('l', -1)]:
+        bone = 'side_' + side
+        lock('shade_' + side, bone, (s * 3.06, 25.49, -1.52), (0.86, 2.91, 1.25), (3, 7 * s, 1 * s), 1)
+        lock('sideburn_' + side, bone, (s * 3.14, 25.81, -2.04), (1.18, 2.54, 1.77), (-1, 3 * s, 1 * s), 3)
+        x = 2.98
+        if s > 0:
+            lock('wisp_r', bone, (x, 24.89, -2.69), (0.94, 1.31, 0.91), (3, 4, -2), 4)
+            lock('turn_in', bone, (x - 0.11, 24.16, -2.37), (0.72, 1.24, 1.15), (-4, 6, -2), 2)
+        else:
+            lock('wisp_l', bone, (-x - 0.05, 24.6, -2.42), (0.79, 2.41, 1.02), (1, -6, 3), 3)
+        if side == 'l':
+            lock('loop', bone, (-3.62, 25.18, -2.27), (0.96, 2.22, 1.39), (4, -7, -17), 4)
+            lock('loop_tip', bone, (-3.67, 23.96, -2.56), (0.75, 1.58, 0.86), (8, -10, 27), 3)
+            lock('loose_tip', bone, (-3.47, 23.38, -2.81), (0.51, 1.17, 0.7), (4, -9, -8), 4)
 
 
 def _build_braid(mb: ModelBuilder) -> None:
@@ -1304,12 +1031,17 @@ def build_aria_model(include_expressions: bool = True, ppu: float = 4.0) -> Mode
     _build_skeleton(mb)
     _build_head_and_face(mb)
     _build_hair(mb)
+    body_start = len(mb.cubes)
     _build_braid(mb)
     _build_cloak(mb)
     _build_torso_and_strap(mb)
     _build_belt_and_satchel(mb)
     _build_arms_and_map(mb)
     _build_legs_and_boots(mb)
+    # Retain the original garment/strap pixel patterns across the head redesign.
+    for i, cube in enumerate(mb.cubes[body_start:], start=132):
+        cube.seed = i
+    _build_locks(mb)
     if include_expressions:
         _register_expressions(mb)
     return mb

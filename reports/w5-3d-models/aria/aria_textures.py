@@ -154,237 +154,146 @@ def _paint_hair(w: int, h: int, mat: str, fn: str, tag: str, bias: float, seed: 
     return out
 
 
-def _paint_face_base(w: int, h: int) -> np.ndarray:
-    """48x48 clean warm-peach face: NO freckles, NO boxy blush rectangle, whisper-soft warmth.
-
-    head_core.north covers x=[+2.825..-2.825] (u=0..48), y=[29.4..23.5] (v=0..48).
-    """
-    out = np.empty((h, w, 4), dtype=np.uint8)
-    base = _hex("#FBC9A2")
-    hi = _hex("#FDD4B3")
-    mid = _hex("#F4BA8F")
-    soft = _hex("#E9A679")
-    shade = _hex("#D99063")
-
-    out[:, :] = (*hi, 255)
-    _fill_rgba(out, 0, 0, 3, h, base)
-    _fill_rgba(out, w - 3, 0, w, h, base)
-
-    # Soft symmetric hairline occlusion (higher open forehead than Ember; y=28.5..29.4 -> v=0..8)
-    _fill_rgba(out, 0, 0, w, 4, shade)
-    _fill_rgba(out, 0, 4, w, 7, soft)
-    _fill_rgba(out, 0, 7, w, 9, mid)
-    # Gentle temple & center-bang soft occlusion
-    _fill_rgba(out, 0, 9, 5, 16, soft)
-    _fill_rgba(out, w - 5, 9, w, 16, soft)
-    _fill_rgba(out, 20, 9, 28, 22, base)
-
-    # Symmetric outer jaw & chin contour
-    _fill_rgba(out, 0, 0, 1, h, mid)
-    _fill_rgba(out, w - 1, 0, w, h, mid)
-    _fill_rgba(out, 0, h - 2, w, h, base)
-    _fill_rgba(out, 0, h - 1, w, h, mid)
-
-    # Very subtle eyelid-socket warmth (y=26.4..26.7 -> v=22..25)
-    _fill_rgba(out, 4, 22, 18, 25, base)
-    _fill_rgba(out, w - 18, 22, w - 4, 25, base)
-
-    # Whisper-soft rounded natural cheek warmth (seamless, barely 1 step warmer, zero boxy rectangle!)
-    cheek_outer = _hex("#FDCFB0")
-    cheek_inner = _hex("#FCCAA5")
-    for cy_c, cx_c in ((38.5, 9.0), (38.5, w - 10.0)):
-        for y in range(35, 43):
-            for x in range(max(3, int(cx_c - 6)), min(w - 3, int(cx_c + 7))):
-                d2 = ((x - cx_c) / 4.8) ** 2 + ((y - cy_c) / 2.8) ** 2
-                if d2 <= 0.45:
-                    out[y, x, :3] = cheek_inner
-                elif d2 <= 1.0:
-                    out[y, x, :3] = cheek_outer
-
-    return out
-
-
-def _draw_single_eye(
-    buf: np.ndarray,
-    x0: int,
-    is_right_char: bool,
-    top_y: int,
-    bot_y: int,
-    lash_h: int = 3,
-    iris_w: int = 8,
-    iris_shift_x: int = 0,
-    iris_shift_y: int = 0,
-    outer_droop: int = 0,
-    inner_droop: int = 0,
-    lower_lift: int = 0,
-    glint: bool = False,
-    cold_muted: bool = False,
-    closed: str | None = None,
-    lid_skin_top: int = 0,
-) -> None:
-    """Draws one calm, mature 18px-wide golden-amber Aria eye into a 56x18 cutout buffer.
-
-    is_right_char=True is viewer's left (outer edge at x0, inner edge at x0+17).
-    """
-    ew = 18
-    lash = _hex("#180D09")
-    lash_soft = _hex("#341C13")
-    sclera = _hex("#F6ECE2")
-    sclera_sh = _hex("#DFCCB9") if not cold_muted else _hex("#D2BEB0")
-    iris_pupil = _hex("#1A0B06")
-    iris_top = _hex("#261108")
-    iris_rim = _hex("#4F2508")
-    iris_mid = _hex("#7C3C08") if not cold_muted else _hex("#5E2D08")
-    iris_warm = _hex("#C97312") if not cold_muted else _hex("#9E580E")
-    iris_glow = _hex("#ECA230") if not cold_muted else _hex("#BD7218")
-    lid_skin = _hex("#F0B084") if not cold_muted else _hex("#E7A376")
-    lid_crease = _hex("#D4895D") if not cold_muted else _hex("#BE744B")
-
-    def px(lx: int, y: int, col: tuple[int, int, int]) -> None:
-        gx = x0 + (lx if is_right_char else (ew - 1 - lx))
-        if 0 <= gx < buf.shape[1] and 0 <= y < buf.shape[0]:
-            buf[y, gx] = (*col, 255)
-
-    if closed is not None:
-        for lx in range(1, ew - 1):
-            t = (lx - 8.5) / 8.0
-            cy = 10 + int(round(1.5 * (1.0 - t * t)))
-            if 3 <= lx <= ew - 4:
-                px(lx, cy - 3, lid_crease)
-            px(lx, cy, lash)
-            px(lx, cy + 1, lash)
-            if lx <= 2:
-                px(lx, cy - 1, lash)
-        return
-
-    # Optional visible skin-toned upper eyelid + crisp crease when lidded/narrowed/blinking
-    if lid_skin_top > 0:
-        for lx in range(2, ew - 1):
-            frac = lx / (ew - 1.0)
-            yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-            for y in range(max(0, yt - lid_skin_top), yt):
-                px(lx, y, lid_skin)
-        for lx in range(3, ew - 2):
-            frac = lx / (ew - 1.0)
-            yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-            cy = yt - lid_skin_top - 1
-            if cy >= 0:
-                px(lx, cy, lid_crease)
-
-    # Almond-rectangular opening (lx=0 outer wing, lx=17 soft inner corner)
-    for lx in range(0, ew):
-        frac = lx / (ew - 1.0)
-        yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-        # Subtle mature almond arch on outer/inner ends
-        if lx in (0, ew - 1):
-            yt_eff = yt + (1 if lx == ew - 1 else 0)
-        else:
-            yt_eff = yt
-        yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
-        if lx == 0:
-            # Crisp level outer lash wing (matches aria_head.png without an upturned horn pixel!)
-            for y in range(yt_eff, min(yt_eff + lash_h, yb)):
-                px(lx, y, lash)
-            continue
-        if lx in (1, 2):
-            wrap_end = min(yb - 1, yt_eff + lash_h + (5 if lx == 1 else 6))
-            for y in range(yt_eff, wrap_end):
-                px(lx, y, lash)
-            if lx == 2:
-                for y in range(wrap_end, yb - (1 if lower_lift == 0 else 0)):
-                    px(lx, y, sclera_sh if y == wrap_end else sclera)
-            continue
-        if lx == ew - 1:
-            for y in range(yt_eff, min(yt_eff + max(2, lash_h - 1), yb)):
-                px(lx, y, lash_soft)
-            continue
-
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        for y in range(yt_eff, min(yt_eff + lh, yb)):
-            px(lx, y, lash)
-
-        open_top = yt_eff + lh
-        sh_rows = 3 if cold_muted else 2
-        for y in range(open_top, yb):
-            px(lx, y, sclera_sh if (y - open_top) < sh_rows else sclera)
-
-    # Centered golden-amber iris leaving crisp sclera on both outer & inner sides (aria_head.png!)
-    base_ix0 = 6 if iris_w <= 8 else 5
-    ix0 = base_ix0 + (iris_shift_x if is_right_char else -iris_shift_x)
-    ix1 = ix0 + iris_w
-    for lx in range(max(3, ix0), min(ew - 1, ix1)):
-        frac = lx / (ew - 1.0)
-        yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-        yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        open_top = yt + lh
-        open_h = max(1, yb - open_top)
-        for y in range(open_top, yb):
-            vf = (y - open_top - iris_shift_y) / max(1.0, float(open_h))
-            if vf < 0.0:
+# The upper lids turn inward only at the corners, never down the entire iris.
+def _paint_eyes_sprite(expression: str) -> np.ndarray:
+    dst = np.zeros((18, 56, 4), dtype=np.uint8)
+    ink = _hex('1d0d0a')
+    umber = _hex('442016')
+    iris = _ramp('2B1208', '451D09', '642A08', '8C400B', 'BB600C', 'DA8016', 'F5A734')
+    if expression in ('serious', 'annoyed'):
+        iris = _ramp('24120C', '37190C', '542708', '763609', '9B4C0B', 'B86010', 'D8861B')
+    # Lid edges, outer/inner corner drop, iris width and gaze offset.
+    top, bottom, outer, inner, iw, shift = {
+        'gentle_smile': (2, 17, 0, 0, 8, 0),
+        'neutral': (3, 17, 0, 0, 8, 0),
+        'happy': (3, 15, 0, 0, 9, 0),
+        'curious': (2, 17, 0, 0, 8, 1),
+        'surprised': (1, 17, 0, 0, 7, 0),
+        'concerned': (2, 17, 3, 0, 8, 0),
+        'sad': (3, 16, 4, 0, 8, 0),
+        'annoyed': (4, 16, 0, 3, 8, 0),
+        'serious': (5, 16, 0, 1, 8, 0),
+        'eyes_closed': (0, 0, 0, 0, 0, 0),
+        'blink_half': (9, 17, 0, 0, 8, 0)
+    }[expression]
+    if expression in ('neutral', 'happy', 'gentle_smile', 'curious'):
+        iw += 1
+        outer += 1
+    for flip in (False, True):
+        tile = dst[:, 3:21] if not flip else dst[:, 52:34:-1]
+        start = 10 - iw // 2 + (-shift if flip else shift)
+        lid = top + (2 if flip and expression == 'curious' else 0)
+        for x in range(18):
+            if expression == 'eyes_closed':
+                if 0 < x < 17:
+                    y = 12 - (x < 4 or x > 13) - (x < 2 or x > 15)
+                    tile[y:y + 2, x] = (*ink, 255)
                 continue
-            is_edge = (lx == ix0 or lx == ix1 - 1)
-            is_center = (ix0 + 2 <= lx <= ix1 - 3)
-            if vf < (0.40 if cold_muted else 0.28):
-                col = iris_pupil if is_center else iris_top
-            elif vf < (0.66 if cold_muted else 0.50):
-                col = iris_top if is_edge else (iris_pupil if (is_center and vf < 0.42) else iris_mid)
+            y = lid + round((outer * (17 - x) + inner * x) / 17)
+            if x < 3 or x > 14:
+                y += 1
+            thick = 3
+            if x == 0 or x == 17:
+                tile[y + 1:y + thick, x] = (*umber, 255)
+                continue
+            tile[y:y + thick, x] = (*ink, 255)
+            if x == 1:
+                tile[y + thick:y + thick + 2, x] = (*ink, 255)
+                continue
+            lo = bottom - (1 if expression == 'happy' and x < 6 else 0)
+            for row in range(y + thick, lo):
+                r = row - y - thick
+                shade = ('C09982', 'EBD1B8', 'FCEEDF', 'FFF8F0')[min(r, 3)]
+                col = _hex(shade)
+                if start <= x < start + iw:
+                    edge = x in (start, start + iw - 1)
+                    band = (0, 0, 0, 0, 1, 1, 2, 3, 4, 4, 4, 5)[max(0, row - 5)]
+                    if edge:
+                        band = max(0, band - 1)
+                    if x - start in (1, 2) and row >= 14:
+                        band = 5
+                    if x - start in (2, 3, 4) and row == 16:
+                        band = 5
+                    col = iris[band]
+                    if expression not in ('annoyed', 'serious', 'blink_half') and r == 2 and (x == start + (iw - 2 if flip else 1)):
+                        col = _hex('F1C598')
+                tile[row, x] = (*col, 255)
+    return dst
+
+
+
+def _paint_mouth_sprite(expr: str) -> np.ndarray:
+    if expr not in ('gentle_smile', 'eyes_closed', 'neutral'):
+        return _paint_other_mouth(expr)
+    shapes = {
+        'smile': ['ws...........w', ' smmw......smm', '  wsmmmmmmmsw.', '     wwww.....'],
+        'neutral': ['ws.......sw', '  mmmmmmm  ', '    sss    '],
+    }
+    pattern = shapes['neutral' if expr == 'neutral' else 'smile']
+    tile = np.zeros((12, 28, 4), np.uint8)
+    colors = {'m': '502016', 's': '873D2B', 'w': 'D5845C'}
+    for (y, row) in enumerate(pattern):
+        for (x, ch) in enumerate(row):
+            if ch in colors:
+                tile[4 + y, (28 - len(row)) // 2 + x] = (*_hex(colors[ch]), 255)
+    return tile
+
+
+
+def _paint_face_base(w: int, h: int) -> np.ndarray:
+    face = np.full((h, w, 4), (*_hex('FFD2A5'), 255), np.uint8)
+    face[:14, :, :3] = _hex('E4986E')
+    face[14:19, :, :3] = _hex('F8B881')
+    face[19:22, :, :3] = _hex('FFCC9D')
+    face[46:, :, :3] = _hex('FBC398')
+    face[47:, :, :3] = _hex('EEAC79')
+    for half in (face, face[:, ::-1]):
+        half[14:46, :4, :3] = _hex('F1AB77')
+        half[16:25, 4:8, :3] = _hex('F7B480')
+        half[26:35, 4:7, :3] = _hex('F9BB8B')
+        half[35:41, 4:11, :3] = _hex('FFAC7C')
+        half[35:41, 11, :3] = _hex('FFB781')
+        half[41, 5:11, :3] = _hex('FFBE89')
+        half[21:23, 8:18, :3] = _hex('FBB883')
+    return face
+
+
+CHESTNUT = _ramp('2B120E', '3E1A12', '57261B', '70311F', '8A3D25', 'A44F2F', 'BB6339', 'CD7B49')
+
+
+
+def _paint_wave(c, fn, w, h) -> np.ndarray:
+    palette = CHESTNUT
+    tone = int(c.shade_bias) if c.mat == 'hair' else 0
+    if c.name.startswith('hair_cap_'):
+        tone = 2 if fn == 'up' else 1
+    if fn == 'down':
+        tone = max(tone - 1, 0)
+    elif fn in ('east', 'west') and c.bone in ('hair_base', 'hair_flare_r', 'hair_flare_l'):
+        tone += 1
+    data = np.full((h, w, 4), (*palette[tone], 255), np.uint8)
+    if w >= 3 and h >= 3 and (tone >= 1):
+        data[:max(1, h // 4), :, :3] = palette[tone - 1]
+        if fn == 'up' and c.name.startswith('part_'):
+            data[h // 2:, 1:max(2, w // 3), :3] = palette[tone + 1]
+            data[h // 3:2 * h // 3, -1:, :3] = palette[tone - 1]
+        if fn not in ('up', 'down'):
+            if c.bone.startswith('hair_bang'):
+                data[h // 3:(h + 1) // 2, :max(1, w // 3), :3] = palette[tone + 1]
+                if c.name.startswith('curl_') and fn == 'north':
+                    data[h // 3, 0, :3] = palette[tone + 2]
+                    data[h // 3 + 1, 1, :3] = palette[tone + 1]
+            elif c.bone.startswith('hair_back'):
+                data[h // 3:h * 2 // 3, 1:, :3] = palette[tone + 1]
+                data[-2:, :, :3] = palette[tone - 1]
             else:
-                # Faceted warm golden-amber lower iris block matching aria_head.png
-                col = iris_rim if is_edge else (iris_glow if (is_center and vf > 0.62) else iris_warm)
-            px(lx, y, col)
-
-    if glint and not cold_muted:
-        gx = ix0 + (iris_w - 3 if is_right_char else 2)
-        gy = top_y + lash_h + 1
-        if gy < bot_y - 2:
-            px(gx, gy, _hex("#FAF1E6"))
+                data[h // 3:h * 2 // 3, :max(1, w // 2), :3] = palette[tone + 1]
+            if c.name.startswith('wisp'):
+                data[:2, :, :3] = palette[tone]
+    return data
 
 
-def _paint_eyes_sprite(name: str) -> np.ndarray:
-    w, h = EYE_SPRITE_PX
-    buf = np.zeros((h, w, 4), dtype=np.uint8)
-    rx0, lx0 = 2, 36
-    if name == "eyes_closed":
-        _draw_single_eye(buf, rx0, True, 4, 16, closed="gentle")
-        _draw_single_eye(buf, lx0, False, 4, 16, closed="gentle")
-    elif name == "blink_half":
-        _draw_single_eye(buf, rx0, True, 9, 16, lash_h=3, lid_skin_top=4)
-        _draw_single_eye(buf, lx0, False, 9, 16, lash_h=3, lid_skin_top=4)
-    elif name == "neutral":
-        _draw_single_eye(buf, rx0, True, 4, 16, lash_h=3)
-        _draw_single_eye(buf, lx0, False, 4, 16, lash_h=3)
-    elif name == "gentle_smile":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=3, lower_lift=1)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=3, lower_lift=1)
-    elif name == "happy":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=4, lower_lift=2, glint=True)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=4, lower_lift=2, glint=True)
-    elif name == "curious":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=3, iris_shift_x=1, glint=True)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, iris_shift_x=1, lid_skin_top=1)
-    elif name == "concerned":
-        _draw_single_eye(buf, rx0, True, 4, 16, lash_h=3, outer_droop=2, iris_w=7)
-        _draw_single_eye(buf, lx0, False, 4, 16, lash_h=3, outer_droop=2, iris_w=7)
-    elif name == "surprised":
-        _draw_single_eye(buf, rx0, True, 2, 16, lash_h=3, iris_w=7, iris_shift_x=1, iris_shift_y=1, glint=True)
-        _draw_single_eye(buf, lx0, False, 2, 16, lash_h=3, iris_w=7, iris_shift_x=-1, iris_shift_y=1, glint=True)
-    elif name == "sad":
-        _draw_single_eye(buf, rx0, True, 5, 16, lash_h=3, outer_droop=3, lid_skin_top=2, iris_shift_y=1)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, outer_droop=3, lid_skin_top=2, iris_shift_y=1)
-    elif name == "annoyed":
-        _draw_single_eye(buf, rx0, True, 6, 16, lash_h=3, inner_droop=2, lid_skin_top=2)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, inner_droop=2, lid_skin_top=1)
-    elif name == "serious":
-        # Sharp, colder, narrowed, lidded, composed/calculating gaze (not sleepy; no glint, muted amber!)
-        _draw_single_eye(buf, rx0, True, 6, 15, lash_h=3, inner_droop=1, lid_skin_top=2, iris_w=7, cold_muted=True)
-        _draw_single_eye(buf, lx0, False, 6, 15, lash_h=3, inner_droop=1, lid_skin_top=2, iris_w=7, cold_muted=True)
-    else:
-        raise ValueError(f"Unknown eye sprite: {name}")
-    return buf
-
-
-def _paint_mouth_sprite(name: str) -> np.ndarray:
+def _paint_other_mouth(name: str) -> np.ndarray:
     """Hand-pixelled 28x12 Aria mouth sprites (warm composed default; flat cool serious)."""
     w, h = MOUTH_SPRITE_PX
     buf = np.zeros((h, w, 4), dtype=np.uint8)
@@ -409,35 +318,6 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
             "..........DRRRRRRD..........",
             "...........DDDDDD...........",
             "............LLLL............",
-            "............................",
-            "............................",
-        ],
-        # Signature sleek, warm curved reassuring smile matching aria_head.png
-        "gentle_smile": [
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-            ".......S............S.......",
-            "........MM........MM........",
-            "..........MMMMMMMM..........",
-            "............LLLL............",
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-        ],
-        "neutral": [
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-            ".........S........S.........",
-            "..........MMMMMMMM..........",
-            "............LLLL............",
-            "............................",
-            "............................",
             "............................",
             "............................",
         ],
@@ -521,20 +401,6 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
             ".........DDDDDDDDDD.........",
             "............LLLL............",
             "............................",
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-        ],
-        "eyes_closed": [
-            "............................",
-            "............................",
-            "............................",
-            "............................",
-            ".........S........S.........",
-            "..........MM....MM..........",
-            "............MMMM............",
-            "............LLLL............",
             "............................",
             "............................",
             "............................",
@@ -694,6 +560,8 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
     seed = c.seed * 131 + ("north", "south", "east", "west", "up", "down").index(fn) * 17
     bias = c.shade_bias
 
+    if c.bone.startswith("hair_"):
+        return _paint_wave(c, fn, w, h)
     if tag == "face_base":
         return _paint_face_base(w, h)
     if tag.startswith("eyes:"):
@@ -728,8 +596,8 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         elif tag == "chin_under":
             out[:, :] = (*r[1], 255)
         elif tag == "fingers":
-            for x in range(2, w - 1, 2):
-                _fill_rgba(out, x, max(1, h // 3), x + 1, h, r[1])
+            # Suggest the fold at the fingertips rather than drawing parallel dark grooves.
+            _fill_rgba(out, 1, h - 1, w - 1, h, r[2])
             _fill_rgba(out, 0, 0, w, 1, r[2])
         else:
             if h >= 6:
@@ -747,10 +615,8 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         return out
 
     if mat == "skin_ear":
-        r = RAMPS["skin_ear"]
-        out = _paint_blocky_clusters(w, h, r, seed, 2, 2, 0.65 + bias, 0.15)
-        if tag == "ear_outer" and w >= 3 and h >= 4:
-            _fill_rgba(out, 1, 1, w - 1, h - 2, r[0])
+        out = np.full((h, w, 4), (*_hex("F5AB77"), 255), np.uint8)
+        out[0, :, :3] = _hex("C77552")
         return out
 
     if mat == "brow":

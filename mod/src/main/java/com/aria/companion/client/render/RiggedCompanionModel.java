@@ -579,6 +579,25 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             addBbRotDeg(this.bLeftUpperArm, c * armAmp - breath * 1.2F * idleW, 0.0F, lAbduct);
             addBbRotDeg(this.bLeftForearm, elbowBase + Math.max(0.0F, c) * 10.0F * moveAmt, 0.0F, 2.0F);
 
+            // Uneven weight on planted feet. Counter-rotate the ankles so the soles stay level.
+            if (!in.crouching() && !in.riding() && !in.busyInCombat() && atk == 0.0F) {
+                float rest = idleW * (1.0F - moveAmt);
+                boolean leadRight = !isLyra;
+                float angle = (isEmber ? 6.0F : isAria ? 3.8F : 2.8F) * rest;
+                float spread = leadRight ? angle : -angle;
+                addBbRotDeg(this.bSatchel, 0.0F, 0.0F, angle);
+                addBbRotDeg(this.bToolPouch, 0.0F, 0.0F, angle);
+                addBbRotDeg(leadRight ? this.bRightThigh : this.bLeftThigh, 0.0F, -spread, spread);
+                addBbRotDeg(leadRight ? this.bRightFoot : this.bLeftFoot, 0.0F, 0.0F, -spread);
+                addBbRotDeg(this.bWaist, 0.0F, -spread * 0.8F, spread * 0.5F);
+                addBbRotDeg(this.bChest, 0.0F, spread * 0.5F, -spread * 0.65F);
+                if (!reading && !delta.isWavingArm() && !in.hasMainHandItem() && !in.hasOffhandItem()) {
+                    // Aria rests her hand nearer the satchel; Ember leads with her other shoulder.
+                    addBbRotDeg(this.bRightForearm, (isAria ? 14.0F : 3.0F) * rest, 0.0F, -angle);
+                    addBbRotDeg(this.bLeftForearm, (isEmber ? 10.0F : -3.0F) * rest, 0.0F, angle);
+                }
+            }
+
             if (in.crouching()) {
                 addBbPos(this.bPelvis, 0.0F, -2.2F, 1.3F);
                 addBbRotDeg(this.bPelvis, -6.0F, 0.0F, 0.0F);

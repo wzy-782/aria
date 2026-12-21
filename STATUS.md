@@ -1,6 +1,7 @@
 # Aria Project Status
 
-- **Last updated**: 2026-12-20
+- **Last updated**: 2026-12-21
+- **Wave 6 in progress** — [goals and acceptance](docs/wave6.md). Baseline `a277aa07` from `v0.1.0-wave5-pre.1`; approved portrait B from local `9c813f6`. Separate local branches for Ember, Lyra, local guides, external matching, planning and subject continuity. Lead owns B integration, art direction, runtime orchestration, format handling and acceptance. No live installation or release replacement. Next: reproduce Wave 5 failures with deterministic fixtures, then verify each fix.
 - **Post-Wave 5 face texture pass** (base `d35f2646`): Removed the two nose-tip pixels on each v2 base face. The 3 embedded Blockbench atlases match the runtime PNGs; all other texels and mesh data are unchanged. Rebuilt with `build_<id>.py --stage full --sync-mod --ssaa 3`; 3/3 model validations and a pixel diff of all 30 expression renders passed. `./gradlew verifyJavaToolchain jar test --tests '*RiggedCompanionModelTest' --offline` passed (10/10). Next: inspect dialogue close-ups in an isolated client; the Wave 5 build numbers below refer to the original merge.
 - **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 5 (High-Fidelity 3D Companion Models) Complete; Ready for Live Playtest Acceptance**
 - **Git Baseline / Branch**: `w5/high-fidelity-3d-models` based on `origin/main` @ `b408693db65da2932ca0b186d8832f567612f39a` (tree `e9a24a9652ec61458cffeca2a9d22c3008318f30`, PR #51)
