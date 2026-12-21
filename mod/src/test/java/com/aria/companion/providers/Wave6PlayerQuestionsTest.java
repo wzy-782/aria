@@ -200,6 +200,18 @@ class Wave6PlayerQuestionsTest {
         assertFalse(context().toString().contains(DRAGON));
     }
 
+    @Test void unsupportedIdAndDispositionDoNotTurnAnAmbiguousObservationIntoAnIdentification() throws Exception {
+        var nearby = List.of(object("tidal:slime", "史莱姆"), object(DRAGON, "龙"));
+        var ambiguous = ask("这是什么生物？", false, nearby, "tidal:dragon，看起来是被动的。");
+        assertFalse(ambiguous.dialogue.contains(DRAGON), ambiguous.dialogue);
+        assertFalse(ambiguous.dialogue.contains("被动"));
+        assertTrue(ambiguous.dialogue.contains("史莱姆") && ambiguous.dialogue.contains("龙"));
+        assertTrue(queries.isEmpty());
+        var selected = ask("龙", false, nearby, "这条龙看起来是被动的，可以放心靠近。");
+        assertFalse(selected.dialogue.contains("被动") || selected.dialogue.contains("放心靠近"));
+        assertNull(selected.overheadBubble);
+    }
+
     @Test void pronounCannotSilentlySwitchToAnIdenticallyNamedEntity() throws Exception {
         var dragon = object(DRAGON, "龙");
         ask("龙", false, List.of(dragon), "你指这只？");

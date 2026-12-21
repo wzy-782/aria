@@ -30,6 +30,8 @@ final class ObjectAdvice {
 
     private static final Pattern DISPLAY_NAME = Pattern.compile("[\\p{L}\\p{N} '·’_-]{1,50}");
     private static final Pattern ASK_ID = Pattern.compile("(?i)注册名|注册号|标识符|命名空间|(?<![a-z])id(?![a-z])|registry");
+    private static final Pattern PASSIVE_CLAIM = Pattern.compile(
+            "(?:看起来|似乎|应该|属于|就是|是个?|表现得)(?:很|比较|是)?(?:被动|温顺|无害)|(?:可以|能)放心靠近");
     private static final Pattern UNCHECKED_MISS = Pattern.compile(
             "(?:我(?:也|还|暂时)?|手册里)?(?:没有|没|未)(?:能)?(?:查到|查着|检索到)(?:可靠的?|有用的?|相关的?)?(?:资料|文档|记录|说明)");
 
@@ -40,29 +42,41 @@ final class ObjectAdvice {
         if (facts == null || reply.dialogue == null) return;
         // On a broken envelope the client can still ask a useful question without a paid retry.
         boolean malformed = reply.missingFacts != null && reply.missingFacts.contains(CloudReplyParser.FORMAT_FALLBACK);
-        if (malformed && facts.unknownReasons().contains("target_reference_ambiguous")) {
+        boolean askedForId = ASK_ID.matcher(request.playerMessage()).find();
+        if (!askedForId && facts.unknownReasons().contains("target_reference_ambiguous")
+                && (malformed || (!reply.dialogue.contains("？") && !reply.dialogue.contains("?"))
+                        || request.nearbyEntitiesInView().stream().anyMatch(s -> reply.dialogue.contains(s.registryId())))) {
             var names = request.nearbyEntitiesInView().stream().filter(NearbySubjectResolver::isCurrentEntity)
                     .map(PerceivedObjectSnapshot::displayName).filter(name -> DISPLAY_NAME.matcher(name).matches())
                     .distinct().limit(3).toList();
-            if (names.size() == 2) reply.dialogue = "你指的是" + names.getFirst() + "，还是" + names.getLast() + "？";
+            if (names.size() == 2) {
+                reply.dialogue = "你指的是" + names.getFirst() + "，还是" + names.getLast() + "？";
+                reply.overheadBubble = null;
+                return;
+            }
         }
-        if (!ASK_ID.matcher(request.playerMessage()).find()) {
+        var ctx = request.toolContext();
+        boolean noDocs = ctx == null || (!ctx.hasGuideText() && ctx.externalDocuments().isEmpty());
+        if (!askedForId) {
             for (var object : facts.perceivedObjects()) {
                 String id = object.registryId();
                 String name = object.displayName();
                 if (!id.equals(facts.resolvedSubjectId()) || id.isBlank() || name.equals(id)
                         || !DISPLAY_NAME.matcher(name).matches()) continue;
-                if (malformed && NearbySubjectResolver.isCurrentEntity(object)) {
-                    reply.dialogue = "那是" + name + "。你想知道它会不会攻击，还是想问别的？";
-                    break;
+                if (NearbySubjectResolver.isCurrentEntity(object) && (malformed
+                        || (noDocs && PerceivedObjectSnapshot.AGGRESSION_UNKNOWN.equals(object.behaviorOrAggressionState())
+                                && PASSIVE_CLAIM.matcher(reply.dialogue).find()))) {
+                    String hint = object.interactionHint().contains("tamable(untamed)") ? "，还没被驯服" : "";
+                    reply.dialogue = "那是" + name + hint + "。它会不会主动攻击，我还不能确定。";
+                    reply.overheadBubble = null;
+                    return;
                 }
                 Pattern exact = Pattern.compile("(?<![a-zA-Z0-9_.:/-])" + Pattern.quote(id) + "(?![a-zA-Z0-9_:/-])");
                 reply.dialogue = exact.matcher(reply.dialogue).replaceAll(name);
                 if (reply.overheadBubble != null) reply.overheadBubble = exact.matcher(reply.overheadBubble).replaceAll(name);
             }
         }
-        var ctx = request.toolContext();
-        if (ctx != null && QUESTIONS.contains(facts.queryKind()) && !ctx.hasGuideText() && ctx.externalDocuments().isEmpty()
+        if (ctx != null && QUESTIONS.contains(facts.queryKind()) && noDocs
                 && ctx.toolHistory().stream().noneMatch(r -> r.success()
                         && (r.externalCall() || r.guardNotes().contains("external_cache_hit")))) {
             reply.dialogue = UNCHECKED_MISS.matcher(reply.dialogue).replaceAll("我还不能确定");
