@@ -191,10 +191,12 @@ public final class GenericHtmlDocAdapter {
         //    strings, no non-article namespaces) and follow AT MOST 1 link (works identically for
         //    fresh AND cached landing pages — C1!)
         String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
+        boolean landingIsIndex = landingPage != null
+                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title(), descriptor);
         boolean landingRelevant = landingPage != null
                 && !landingExcerpt.isBlank()
                 && PassageSelector.isDocumentRelevant(
-                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
+                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor, landingIsIndex);
         int landingRank = landingRelevant
                 ? SourceDiscoveryOrchestrator.documentQualityRank(
                         landingPage.canonicalUrl(),
@@ -242,15 +244,14 @@ public final class GenericHtmlDocAdapter {
         Set<String> seenUrls = new LinkedHashSet<>();
 
         String followedExcerpt = followedPage == null ? "" : selectExcerpt(followedPage, request);
+        boolean followedIsIndex = followedPage != null
+                && PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title(), descriptor);
         boolean followedRelevant = followedPage != null
                 && !followedExcerpt.isBlank()
                 && PassageSelector.isDocumentRelevant(
-                        followedPage.title(), followedExcerpt, request.sanitizedQuery(), descriptor);
+                        followedPage.title(), followedExcerpt, request.sanitizedQuery(), descriptor, followedIsIndex);
 
-        boolean landingIsIndex = landingPage != null
-                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title(), descriptor);
-        boolean followedIsDedicated = followedRelevant
-                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title(), descriptor);
+        boolean followedIsDedicated = followedRelevant && !followedIsIndex;
 
         if (followedRelevant) {
             double landingScore = landingRelevant
@@ -567,7 +568,7 @@ public final class GenericHtmlDocAdapter {
             return;
         }
         boolean mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
-                page.pageModVersion(), page.pageMcVersion(), request);
+                page.pageModVersion(), page.pageMcVersion(), page.title(), request);
         out.add(new ExternalDocumentEvidence(
                 PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                 page.sourceName(),

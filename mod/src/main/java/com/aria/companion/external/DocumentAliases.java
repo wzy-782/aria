@@ -60,7 +60,7 @@ public final class DocumentAliases {
     }
 
     static List<String> subjects(ExternalKnowledgeLookupDescriptor descriptor) {
-        if (descriptor == null) {
+        if (!PassageSelector.hasSpecificObject(descriptor)) {
             return List.of();
         }
         Set<String> names = new LinkedHashSet<>();

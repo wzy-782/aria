@@ -59,6 +59,13 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             Pattern.compile("(?:\\s*,\\s*|\\s*/\\s*|\\s*;\\s*|\\s*\\|\\s*|\\s+(?:and|or)\\s+)");
     private static final Pattern VERSION_SUFFIX_PATTERN =
             Pattern.compile("-(?:neoforge|forge|fabric|quilt|alpha|beta|rc\\d*)$");
+    private static final Pattern LEADING_MC_VERSION_PATTERN = Pattern.compile(
+            "^([\\[\\(])?\\s*(?:(?i:mc|minecraft)\\s+)?(1\\.(?:1[2-9]|2[0-9])(?:\\.\\d{1,2}|\\.x)?)([\\]\\)])?"
+                    + "(?=$|[\\s:_\\-–—|·]|(?<=[\\]\\)]))");
+    private static final Pattern FOLLOWING_MC_VERSION_PATTERN = Pattern.compile(
+            "^[\\s\\-–—/,\\[]+(?:(?i:to|and|or)\\s+)?1\\.(?:1[2-9]|2[0-9])(?=$|[^0-9])");
+    private static final Pattern EMBEDDED_MC_VERSION_PATTERN = Pattern.compile(
+            "(?<![0-9A-Za-z.])(1\\.(?:1[2-9]|2[0-9])(?:\\.\\d{1,2}|\\.x)?)(?![0-9A-Za-z.+])");
 
     private final ExternalFetchClient fetchClient;
     private final ExternalCacheStore cacheStore;
@@ -454,12 +461,13 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             if (doc == null || doc.excerpt().isBlank()) {
                 continue;
             }
+            boolean landing = PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor);
             if (!PassageSelector.isDocumentRelevant(
-                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor)) {
+                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor, landing)) {
                 continue;
             }
             relevant.add(item);
-            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor)) {
+            if (!landing) {
                 hasDedicated = true;
             }
         }
@@ -640,7 +648,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 || !descriptor.declaredUrls().isEmpty();
     }
 
-    private static String buildQueryCacheKey(
+    static String buildQueryCacheKey(
             RetrievalRequest request,
             ExternalKnowledgeLookupDescriptor descriptor,
             String effectiveModId) {
@@ -692,11 +700,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                             request.sanitizedQuery(),
                             request.lookupDescriptorOrNull(),
                             ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
-            if (excerpt.isBlank()) {
+            if (excerpt.isBlank() || !PassageSelector.hasSubstantiveBody(page.title(), excerpt)) {
                 continue;
             }
             boolean mismatch = isExplicitVersionMismatch(
-                    page.pageModVersion(), page.pageMcVersion(), request);
+                    page.pageModVersion(), page.pageMcVersion(), page.title(), request);
             out.add(new ExternalDocumentEvidence(
                     PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                     page.sourceName(),
@@ -827,8 +835,9 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             if (doc == null || doc.excerpt().isBlank()) {
                 continue;
             }
+            boolean landing = PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor);
             if (!PassageSelector.isDocumentRelevant(
-                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor)) {
+                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor, landing)) {
                 continue;
             }
             String normUrl = normalizeUrlForDedup(doc.sourceUrl());
@@ -975,7 +984,9 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             String pageMcVersion,
             boolean alreadyFlaggedMismatch,
             RetrievalRequest request) {
-        int versionRank = alreadyFlaggedMismatch
+        boolean mismatch = alreadyFlaggedMismatch
+                || isExplicitVersionMismatch(pageModVersion, pageMcVersion, title, request);
+        int versionRank = mismatch
                 ? VERSION_FIT_MISMATCH
                 : versionFitRank(pageModVersion, pageMcVersion, request);
         ExternalKnowledgeLookupDescriptor descriptor =
@@ -1115,6 +1126,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
      */
     static boolean isExplicitVersionMismatch(
             String pageModVersion, String pageMcVersion, RetrievalRequest request) {
+        return isExplicitVersionMismatch(pageModVersion, pageMcVersion, "", request);
+    }
+
+    static boolean isExplicitVersionMismatch(
+            String pageModVersion, String pageMcVersion, String pageTitle, RetrievalRequest request) {
         if (request == null) {
             return false;
         }
@@ -1126,9 +1142,16 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 descriptor == null ? "" : descriptor.modVersion(),
                 request.installedModVersionHint());
 
-        if (pageMcVersion != null && !pageMcVersion.isBlank() && !targetMc.isBlank()) {
-            if (isVersionListMismatch(pageMcVersion, targetMc, true)) {
-                return true;
+        if (!targetMc.isBlank()) {
+            if (pageMcVersion != null && !pageMcVersion.isBlank()) {
+                if (isVersionListMismatch(pageMcVersion, targetMc, true)) {
+                    return true;
+                }
+            } else {
+                String titleMc = extractLeadingMcVersion(pageTitle);
+                if (!titleMc.isEmpty() && versionsClearlyDiffer(titleMc, targetMc, hasPatchComponent(titleMc))) {
+                    return true;
+                }
             }
         }
         if (pageModVersion != null && !pageModVersion.isBlank() && !targetMod.isBlank()) {
@@ -1137,6 +1160,73 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             }
         }
         return false;
+    }
+
+    /**
+     * Extracts a single leading or bracketed Minecraft-like version ({@code 1.12}–{@code 1.29})
+     * from a page title (e.g. {@code "1.20.4 Dragon Breed"} or {@code "[1.20.1] Guide"}), returning
+     * {@code ""} for ranges, multi-version lists, or untagged titles.
+     */
+    static String extractLeadingMcVersion(String title) {
+        if (title == null || title.isBlank()) {
+            return "";
+        }
+        String trimmed = title.trim();
+        Matcher m = LEADING_MC_VERSION_PATTERN.matcher(trimmed);
+        if (!m.find()) {
+            return "";
+        }
+        String open = m.group(1);
+        String close = m.group(3);
+        if (open != null) {
+            String expected = "[".equals(open) ? "]" : ")";
+            if (!expected.equals(close)) {
+                return "";
+            }
+        } else if (close != null) {
+            return "";
+        }
+        if (FOLLOWING_MC_VERSION_PATTERN.matcher(trimmed.substring(m.end())).find()) {
+            return "";
+        }
+        return stripWildcardPatch(m.group(2));
+    }
+
+    /**
+     * Tie-break preference for a short wiki link label/slug against {@code targetMc}:
+     * {@code +2} exact match, {@code +1} minor-series match, {@code 0} unversioned/multi-version,
+     * {@code -1} single differing MC version.
+     */
+    static int titleMcVersionPreference(String label, String targetMc) {
+        if (label == null || label.isBlank() || targetMc == null || targetMc.isBlank()) {
+            return 0;
+        }
+        String bounded = label.length() > 512 ? label.substring(0, 512) : label;
+        Matcher m = EMBEDDED_MC_VERSION_PATTERN.matcher(bounded);
+        Set<String> distinct = new LinkedHashSet<>();
+        while (m.find()) {
+            distinct.add(stripWildcardPatch(m.group(1)));
+            if (distinct.size() > 1) {
+                return 0;
+            }
+        }
+        if (distinct.isEmpty()) {
+            return 0;
+        }
+        String ver = distinct.iterator().next();
+        boolean hasPatch = hasPatchComponent(ver);
+        if (versionsClearlyDiffer(ver, targetMc, hasPatch)) {
+            return -1;
+        }
+        return hasPatch ? 2 : 1;
+    }
+
+    private static String stripWildcardPatch(String version) {
+        return version.endsWith(".x") ? version.substring(0, version.length() - 2) : version;
+    }
+
+    private static boolean hasPatchComponent(String mcVersion) {
+        return mcVersion.indexOf('.', 2) >= 0;
     }
 
     private static boolean isVersionListMismatch(String pageRaw, String installedRaw, boolean strictPatch) {

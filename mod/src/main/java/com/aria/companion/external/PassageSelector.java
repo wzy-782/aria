@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * Unbiased, query-aware passage ranker, relevance gate, and bounded excerpt builder targeting
- * {@link ExternalDocumentEvidence#MAX_EXCERPT_CHARS} (800 chars).
+ * {@link ExternalDocumentEvidence#MAX_EXCERPT_CHARS} (2,400 chars).
  *
  * <p>Guarantees:
  * <ul>
@@ -38,6 +38,11 @@ public final class PassageSelector {
     public static final int MAX_TITLE_CHARS = 160;
     private static final int LONG_PARAGRAPH_SPLIT_THRESHOLD = 520;
     private static final int WINDOW_TARGET_CHARS = 420;
+    private static final int MAX_EXCERPT_PASSAGES = 6;
+    private static final int MIN_SUBSTANTIVE_ALNUM_CHARS = 15;
+    private static final int MIN_SUBSTANTIVE_WORDS = 3;
+    private static final int MIN_SUBSTANTIVE_CJK_CHARS = 6;
+    private static final int MAX_WIKI_BOILERPLATE_LINE_CHARS = 240;
 
     private static final Pattern EN_TOKEN_PATTERN =
             Pattern.compile("[a-z0-9]{2,}");
@@ -45,6 +50,12 @@ public final class PassageSelector {
             Pattern.compile("[\\u4E00-\\u9FFF]{2,}");
     private static final Pattern SENTENCE_SPLIT_PATTERN =
             Pattern.compile("(?<=[.!?。！？;；])\\s+|(?<=[。！？；])");
+    private static final Pattern WIKI_PAGES_COUNT_PATTERN =
+            Pattern.compile("^pages\\s*:?\\s*\\d+$");
+    private static final Pattern WIKI_REVISIONS_PATTERN =
+            Pattern.compile("\\b\\d+\\s+revisions?\\b");
+    private static final Pattern WIKI_REVISIONS_ONLY_PATTERN =
+            Pattern.compile("^\\d+\\s+revisions?$");
 
     /**
      * Short language-specific English question/stop words only (zero item/mechanic vocabulary).
@@ -83,6 +94,7 @@ public final class PassageSelector {
             "sign in", "log in", "create account", "pull requests", "issue tracker",
             "report a bug", "join our discord", "support us on patreon", "ko-fi",
             "last edited on", "this page was last edited", "categories:", "navigation",
+            "edited this page", "jump to bottom", "clone this wiki locally",
             "跳转到导航", "跳转到搜索", "目录", "隐私政策", "免责声明", "版权所有");
 
     private PassageSelector() {}
@@ -141,30 +153,57 @@ public final class PassageSelector {
         ScoredPassage best = scored.get(0);
         StringBuilder excerpt = new StringBuilder();
         appendPassageWithHeading(excerpt, best.passage, cleanTitle, true);
+        Set<Integer> included = new LinkedHashSet<>();
+        included.add(best.index);
+        Set<String> includedBodies = new LinkedHashSet<>();
+        includedBodies.add(best.passage.body);
+        String lastHeading = best.passage.heading;
+        int nextContinuationIdx = best.index + 1;
 
-        // If substantial budget remains, append the immediate continuation in the same section
-        // or the next highest-scoring non-boilerplate passage.
-        if (excerpt.length() < budget - 140) {
-            SectionPassage extra = findBestCompanion(best, passages, scored);
-            if (extra != null) {
-                boolean includeHeading = !extra.heading.isEmpty()
-                        && !extra.heading.equalsIgnoreCase(best.passage.heading);
-                StringBuilder candidate = new StringBuilder(excerpt);
-                candidate.append('\n');
-                appendPassageWithHeading(candidate, extra, cleanTitle, includeHeading);
-                if (candidate.length() <= budget) {
-                    excerpt = candidate;
-                } else {
-                    int remaining = budget - excerpt.length() - 1;
-                    if (remaining >= 120) {
-                        StringBuilder extraPiece = new StringBuilder();
-                        appendPassageWithHeading(extraPiece, extra, cleanTitle, includeHeading);
-                        String trimmedExtra = trimToBoundary(extraPiece.toString(), remaining);
-                        if (!trimmedExtra.isBlank()) {
-                            excerpt.append('\n').append(trimmedExtra);
-                        }
+        // Fill remaining budget with immediate same-section continuations first, then the next
+        // highest-scoring non-boilerplate passages, without duplicates.
+        while (excerpt.length() < budget - 140 && included.size() < MAX_EXCERPT_PASSAGES) {
+            int extraIdx = -1;
+            while (nextContinuationIdx < passages.size()) {
+                SectionPassage next = passages.get(nextContinuationIdx);
+                if (!next.heading.equalsIgnoreCase(best.passage.heading)) {
+                    nextContinuationIdx = passages.size();
+                    break;
+                }
+                int idx = nextContinuationIdx++;
+                if (!included.contains(idx)
+                        && !includedBodies.contains(next.body)
+                        && next.body.length() >= 35
+                        && boilerplatePenalty(next.lowerCombined) == 0.0) {
+                    extraIdx = idx;
+                    break;
+                }
+            }
+            if (extraIdx < 0) {
+                extraIdx = findNextScoredCompanion(scored, included, includedBodies);
+            }
+            if (extraIdx < 0) {
+                break;
+            }
+            SectionPassage extra = passages.get(extraIdx);
+            included.add(extraIdx);
+            includedBodies.add(extra.body);
+            boolean includeHeading = !extra.heading.isEmpty()
+                    && !extra.heading.equalsIgnoreCase(lastHeading);
+            StringBuilder extraPiece = new StringBuilder();
+            appendPassageWithHeading(extraPiece, extra, cleanTitle, includeHeading);
+            if (excerpt.length() + 1 + extraPiece.length() <= budget) {
+                excerpt.append('\n').append(extraPiece);
+                lastHeading = extra.heading;
+            } else {
+                int remaining = budget - excerpt.length() - 1;
+                if (remaining >= 120) {
+                    String trimmedExtra = trimToBoundary(extraPiece.toString(), remaining);
+                    if (!trimmedExtra.isBlank()) {
+                        excerpt.append('\n').append(trimmedExtra);
                     }
                 }
+                break;
             }
         }
 
@@ -232,7 +271,7 @@ public final class PassageSelector {
      */
     public static String deriveSubject(
             String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
-        if (descriptor != null) {
+        if (hasSpecificObject(descriptor)) {
             if (!descriptor.displayName().isBlank()) {
                 return descriptor.displayName().trim();
             }
@@ -241,7 +280,172 @@ public final class PassageSelector {
                 return regPath;
             }
         }
-        return stripQuestionWordsFromQuery(sanitizedQuery);
+        String fromQuery = stripQuestionWordsFromQuery(sanitizedQuery);
+        if (!fromQuery.isEmpty()) {
+            return fromQuery;
+        }
+        return (descriptor != null && !descriptor.displayName().isBlank())
+                ? descriptor.displayName().trim()
+                : "";
+    }
+
+    /**
+     * Rejects empty, heading-only, title-repeating, and GitHub Wiki boilerplate-only stub excerpts.
+     */
+    public static boolean hasSubstantiveBody(String title, String excerpt) {
+        if (excerpt == null || excerpt.isBlank()) {
+            return false;
+        }
+        String safeTitle = title == null ? "" : title.trim();
+        String baseTitle = stripSiteTitleSuffix(safeTitle);
+        String normTitle = normalizeForStubCompare(safeTitle);
+        String normBaseTitle = normalizeForStubCompare(baseTitle);
+        Set<String> titleTokens = new LinkedHashSet<>();
+        if (!normTitle.isEmpty()) {
+            for (String tok : normTitle.split(" ")) {
+                if (!tok.isEmpty()) {
+                    titleTokens.add(tok);
+                }
+            }
+        }
+        String lowerBaseTitlePrefix = baseTitle.isEmpty() ? "" : (baseTitle.toLowerCase(Locale.ROOT) + ":");
+
+        int alnumChars = 0;
+        int cjkChars = 0;
+        int wordCount = 0;
+        for (String rawLine : excerpt.split("\n", -1)) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || parseHeadingLine(line) != null) {
+                continue;
+            }
+            if (!lowerBaseTitlePrefix.isEmpty()
+                    && line.toLowerCase(Locale.ROOT).startsWith(lowerBaseTitlePrefix)) {
+                line = line.substring(lowerBaseTitlePrefix.length()).trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+            }
+            if (isWikiBoilerplateLine(line)) {
+                continue;
+            }
+            String normLine = normalizeForStubCompare(line);
+            if (normLine.isEmpty()) {
+                continue;
+            }
+            if (!normTitle.isEmpty() && (normLine.equals(normTitle)
+                    || normLine.equals(normBaseTitle)
+                    || isTitleWithSiteSuffix(line, normBaseTitle)
+                    || (containsCjk(normLine) && normTitle.contains(normLine))
+                    || isTokenSubsetOf(normLine, titleTokens))) {
+                continue;
+            }
+            boolean inWord = false;
+            boolean wordHasAlnum = false;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                if (Character.isWhitespace(c)) {
+                    if (inWord && wordHasAlnum) {
+                        wordCount++;
+                    }
+                    inWord = false;
+                    wordHasAlnum = false;
+                } else {
+                    inWord = true;
+                    if (isCjkChar(c)) {
+                        cjkChars++;
+                        wordHasAlnum = true;
+                    } else if (Character.isLetterOrDigit(c)) {
+                        alnumChars++;
+                        wordHasAlnum = true;
+                    }
+                }
+            }
+            if (inWord && wordHasAlnum) {
+                wordCount++;
+            }
+            if (cjkChars >= MIN_SUBSTANTIVE_CJK_CHARS
+                    || (alnumChars >= MIN_SUBSTANTIVE_ALNUM_CHARS && wordCount >= MIN_SUBSTANTIVE_WORDS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTitleWithSiteSuffix(String line, String normBaseTitle) {
+        if (normBaseTitle.isEmpty()) {
+            return false;
+        }
+        String lineBase = stripSiteTitleSuffix(line);
+        if (lineBase.length() == line.length() || line.length() - lineBase.length() > 60) {
+            return false;
+        }
+        if (!normalizeForStubCompare(lineBase).equals(normBaseTitle)) {
+            return false;
+        }
+        // Only strip site-title suffixes so table rows like "Fire | Nether | Magma" stay intact.
+        String lower = line.toLowerCase(Locale.ROOT);
+        return lower.endsWith("wiki")
+                || lower.endsWith("github")
+                || lower.endsWith("docs")
+                || lower.endsWith("documentation");
+    }
+
+    private static boolean isWikiBoilerplateLine(String trimmedLine) {
+        if (trimmedLine.length() > MAX_WIKI_BOILERPLATE_LINE_CHARS) {
+            return false;
+        }
+        String lower = trimmedLine.toLowerCase(Locale.ROOT);
+        if (lower.contains("edited this page")
+                || lower.contains("jump to bottom")
+                || lower.contains("clone this wiki locally")
+                || lower.endsWith(".wiki.git")) {
+            return true;
+        }
+        if (WIKI_PAGES_COUNT_PATTERN.matcher(lower).matches()) {
+            return true;
+        }
+        return lower.length() <= 80 && WIKI_REVISIONS_PATTERN.matcher(lower).find()
+                && (WIKI_REVISIONS_ONLY_PATTERN.matcher(lower).matches() || lower.contains("·"));
+    }
+
+    private static String normalizeForStubCompare(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(text.length());
+        boolean prevSpace = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isCjkChar(c) || Character.isLetterOrDigit(c)) {
+                sb.append(Character.toLowerCase(c));
+                prevSpace = false;
+            } else if (!prevSpace) {
+                sb.append(' ');
+                prevSpace = true;
+            }
+        }
+        int len = sb.length();
+        if (len > 0 && sb.charAt(len - 1) == ' ') {
+            sb.setLength(len - 1);
+        }
+        return sb.toString();
+    }
+
+    private static boolean isTokenSubsetOf(String normLine, Set<String> titleTokens) {
+        if (titleTokens.isEmpty()) {
+            return false;
+        }
+        int start = 0;
+        int len = normLine.length();
+        while (start < len) {
+            int sp = normLine.indexOf(' ', start);
+            int end = sp < 0 ? len : sp;
+            if (end > start && !titleTokens.contains(normLine.substring(start, end))) {
+                return false;
+            }
+            start = end + 1;
+        }
+        return true;
     }
 
     /**
@@ -262,15 +466,34 @@ public final class PassageSelector {
             String excerpt,
             String sanitizedQuery,
             ExternalKnowledgeLookupDescriptor descriptor) {
-        if (excerpt == null || excerpt.isBlank()) {
+        String lowTitle = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
+        String lowBase = stripSiteTitleSuffix(title).toLowerCase(Locale.ROOT);
+        boolean landing = isAlwaysLandingTitle(lowTitle) || isAlwaysLandingTitle(lowBase);
+        return isDocumentRelevant(title, excerpt, sanitizedQuery, descriptor, landing);
+    }
+
+    static boolean isDocumentRelevant(
+            String title,
+            String excerpt,
+            String sanitizedQuery,
+            ExternalKnowledgeLookupDescriptor descriptor,
+            boolean landingPage) {
+        if (!hasSubstantiveBody(title, excerpt)) {
             return false;
         }
         String safeTitle = title == null ? "" : title.trim();
-        String safeExcerpt = excerpt.trim();
+        return matchesSubjectOrQuery(safeTitle, excerpt.trim(), sanitizedQuery, descriptor, landingPage);
+    }
+
+    private static boolean matchesSubjectOrQuery(
+            String safeTitle,
+            String safeExcerpt,
+            String sanitizedQuery,
+            ExternalKnowledgeLookupDescriptor descriptor,
+            boolean landingPage) {
         Set<String> modNameWords = extractModNameWords(descriptor);
 
-        if (descriptor != null
-                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+        if (hasSpecificObject(descriptor)) {
             for (String name : DocumentAliases.subjects(descriptor)) {
                 if (containsPhraseMatch(safeTitle, name) || containsPhraseMatch(safeExcerpt, name)) {
                     return true;
@@ -307,7 +530,9 @@ public final class PassageSelector {
             return false;
         }
 
-        int required = Math.max(1, (queryWords.size() + 1) / 2);
+        // Require at least 2 matched words on landing/README pages for multi-word queries.
+        int minRequired = (landingPage && queryWords.size() >= 2) ? 2 : 1;
+        int required = Math.max(minRequired, (queryWords.size() + 1) / 2);
         String combined = safeTitle.isEmpty() ? safeExcerpt : (safeTitle + "\n" + safeExcerpt);
         int cjkWordCount = 0;
         for (String word : queryWords) {
@@ -372,8 +597,7 @@ public final class PassageSelector {
     public static List<String> extractSubjectOrQueryContentWords(
             String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
         Set<String> modNameWords = extractModNameWords(descriptor);
-        if (descriptor != null
-                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+        if (hasSpecificObject(descriptor)) {
             Set<String> out = new LinkedHashSet<>();
             for (String name : DocumentAliases.subjects(descriptor)) {
                 out.addAll(extractContentWordsForRelevance(name, modNameWords, false));
@@ -433,7 +657,7 @@ public final class PassageSelector {
     static boolean titleMatchesSubject(
             String title, String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
         String base = stripSiteTitleSuffix(title);
-        return !base.isEmpty() && isDocumentRelevant(base, base, sanitizedQuery, descriptor);
+        return !base.isEmpty() && matchesSubjectOrQuery(base, base, sanitizedQuery, descriptor, false);
     }
 
     /**
@@ -763,6 +987,9 @@ public final class PassageSelector {
         Set<String> words = new LinkedHashSet<>();
         addRawWords(descriptor.modId(), words);
         addRawWords(descriptor.modName(), words);
+        if ("MOD".equalsIgnoreCase(descriptor.objectType())) {
+            addRawWords(descriptor.displayName(), words);
+        }
         words.remove("minecraft");
         return words;
     }
@@ -1001,7 +1228,7 @@ public final class PassageSelector {
         }
         String t = title.trim();
         int bestIdx = -1;
-        for (String sep : List.of(" - ", " – ", " — ", " | ")) {
+        for (String sep : List.of(" - ", " – ", " — ", " | ", " · ")) {
             int idx = t.indexOf(sep);
             if (idx > 0 && (bestIdx < 0 || idx < bestIdx)) {
                 bestIdx = idx;
@@ -1037,30 +1264,38 @@ public final class PassageSelector {
         StringBuilder currentParagraph = new StringBuilder();
 
         String[] lines = extractedText.split("\n", -1);
+        boolean prevStructured = false;
         for (String rawLine : lines) {
             String line = rawLine.trim();
             if (line.isEmpty()) {
                 flushParagraph(out, currentHeading, currentParagraph);
+                prevStructured = false;
                 continue;
             }
             String heading = parseHeadingLine(line);
             if (heading != null) {
                 flushParagraph(out, currentHeading, currentParagraph);
                 currentHeading = heading;
+                prevStructured = false;
                 continue;
             }
+            boolean structured = isStructuredLine(line);
             if (currentParagraph.length() > 0) {
-                if (line.startsWith("- ") || line.startsWith("• ")) {
-                    currentParagraph.append('\n').append(line);
-                } else {
-                    currentParagraph.append(' ').append(line);
-                }
+                currentParagraph.append((structured || prevStructured) ? '\n' : ' ').append(line);
             } else {
                 currentParagraph.append(line);
             }
+            prevStructured = structured;
         }
         flushParagraph(out, currentHeading, currentParagraph);
         return out;
+    }
+
+    private static boolean isStructuredLine(String line) {
+        return line.startsWith("- ")
+                || line.startsWith("• ")
+                || line.startsWith("* ")
+                || line.contains(" | ");
     }
 
     /**
@@ -1196,6 +1431,41 @@ public final class PassageSelector {
             return;
         }
 
+        if (text.indexOf('\n') >= 0) {
+            // Split multi-line tables and bullet lists on row boundaries without overlapping rows.
+            StringBuilder chunk = new StringBuilder();
+            for (String rawRow : text.split("\n")) {
+                String row = rawRow.trim();
+                if (row.isEmpty()) {
+                    continue;
+                }
+                if (row.length() > LONG_PARAGRAPH_SPLIT_THRESHOLD) {
+                    if (chunk.length() > 0) {
+                        addPassage(out, heading, chunk.toString());
+                        chunk.setLength(0);
+                    }
+                    splitLongProse(out, heading, row);
+                    continue;
+                }
+                if (chunk.length() > 0 && chunk.length() + 1 + row.length() > LONG_PARAGRAPH_SPLIT_THRESHOLD) {
+                    addPassage(out, heading, chunk.toString());
+                    chunk.setLength(0);
+                }
+                if (chunk.length() > 0) {
+                    chunk.append('\n');
+                }
+                chunk.append(row);
+            }
+            if (chunk.length() > 0) {
+                addPassage(out, heading, chunk.toString());
+            }
+            return;
+        }
+
+        splitLongProse(out, heading, text);
+    }
+
+    private static void splitLongProse(List<SectionPassage> out, String heading, String text) {
         String[] sentences = SENTENCE_SPLIT_PATTERN.split(text);
         if (sentences.length <= 1) {
             for (int start = 0; start < text.length(); start += WINDOW_TARGET_CHARS) {
@@ -1534,37 +1804,40 @@ public final class PassageSelector {
             }
         }
         int pipes = 0;
+        int pipeLines = 0;
+        boolean lineHasPipe = false;
         for (int i = 0; i < lowerText.length(); i++) {
-            if (lowerText.charAt(i) == '|') {
+            char c = lowerText.charAt(i);
+            if (c == '|') {
                 pipes++;
+                if (!lineHasPipe) {
+                    lineHasPipe = true;
+                    pipeLines++;
+                }
+            } else if (c == '\n') {
+                lineHasPipe = false;
             }
         }
-        if (pipes >= 5 && lowerText.length() < 200) {
+        // Penalize single-line pipe nav bars, not multi-row tables.
+        if (pipes >= 5 && pipeLines <= 1 && lowerText.length() < 200) {
             penalty += 5.0;
         }
         return penalty;
     }
 
-    private static SectionPassage findBestCompanion(
-            ScoredPassage best, List<SectionPassage> allPassages, List<ScoredPassage> sorted) {
-        int nextIdx = best.index + 1;
-        if (nextIdx < allPassages.size()) {
-            SectionPassage next = allPassages.get(nextIdx);
-            if (next.heading.equalsIgnoreCase(best.passage.heading)
-                    && next.body.length() >= 35
-                    && boilerplatePenalty(next.lowerCombined) == 0.0) {
-                return next;
-            }
-        }
+    private static int findNextScoredCompanion(
+            List<ScoredPassage> sorted, Set<Integer> included, Set<String> includedBodies) {
         for (int i = 1; i < sorted.size(); i++) {
             ScoredPassage cand = sorted.get(i);
-            if (cand.score > 1.5
+            if (!included.contains(cand.index)
+                    && !includedBodies.contains(cand.passage.body)
+                    && cand.score > 1.5
                     && cand.passage.body.length() >= 35
                     && boilerplatePenalty(cand.passage.lowerCombined) == 0.0) {
-                return cand.passage;
+                return cand.index;
             }
         }
-        return null;
+        return -1;
     }
 
     private static void appendPassageWithHeading(
@@ -1574,7 +1847,9 @@ public final class PassageSelector {
             if (!lowH.equals(lowerPageTitle)
                     && !stripSiteTitleSuffix(lowerPageTitle).equals(lowH)
                     && !passage.body.toLowerCase(Locale.ROOT).startsWith(lowH)) {
-                sb.append(passage.heading).append(": ");
+                int nl = passage.body.indexOf('\n');
+                String firstLine = nl >= 0 ? passage.body.substring(0, nl) : passage.body;
+                sb.append(passage.heading).append(isStructuredLine(firstLine) ? ":\n" : ": ");
             }
         }
         sb.append(passage.body);
