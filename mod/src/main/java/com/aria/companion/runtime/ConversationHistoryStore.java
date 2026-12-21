@@ -122,10 +122,26 @@ public final class ConversationHistoryStore {
             String narration,
             long timestampMs,
             String observedEntityId) {
+        return recordExchangeWithUndo(
+                session, companionId, userMessage, speaker, assistantDialogue, narration, timestampMs,
+                observedEntityId, "");
+    }
+
+    ExchangeUndo recordExchangeWithUndo(
+            SessionContext session,
+            String companionId,
+            String userMessage,
+            String speaker,
+            String assistantDialogue,
+            String narration,
+            long timestampMs,
+            String observedEntityId,
+            String observedMainHandId) {
         if (session == null || maxEntries < 2) {
             return null;
         }
-        ConversationHistoryEntry userEntry = buildUserEntry(userMessage, timestampMs, observedEntityId);
+        ConversationHistoryEntry userEntry =
+                buildUserEntry(userMessage, timestampMs, observedEntityId, observedMainHandId);
         ConversationHistoryEntry assistantEntry =
                 buildAssistantEntry(speaker, assistantDialogue, narration, timestampMs);
         if (userEntry == null || assistantEntry == null) {
@@ -283,12 +299,19 @@ public final class ConversationHistoryStore {
         }
     }
 
-    private static ConversationHistoryEntry buildUserEntry(String userMessage, long timestampMs, String observedEntityId) {
+    private static ConversationHistoryEntry buildUserEntry(
+            String userMessage, long timestampMs, String observedEntityId, String observedMainHandId) {
         if (userMessage == null || userMessage.isBlank()) {
             return null;
         }
-        ConversationHistoryEntry entry = new ConversationHistoryEntry(ConversationHistoryEntry.ROLE_USER,
-                DEFAULT_USER_SPEAKER, SecretRedactor.redact(userMessage), null, timestampMs, observedEntityId);
+        ConversationHistoryEntry entry = new ConversationHistoryEntry(
+                ConversationHistoryEntry.ROLE_USER,
+                DEFAULT_USER_SPEAKER,
+                SecretRedactor.redact(userMessage),
+                null,
+                timestampMs,
+                observedEntityId,
+                observedMainHandId);
         return entry.text().isEmpty() ? null : entry;
     }
 

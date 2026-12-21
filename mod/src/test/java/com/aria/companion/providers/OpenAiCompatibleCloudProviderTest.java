@@ -361,10 +361,10 @@ class OpenAiCompatibleCloudProviderTest {
         assertEquals(CloudErrorCategory.INVALID_CONFIGURATION.errorCode(), invalidCfg.errorCode());
         assertEquals(0, requestCount.get());
 
-        // 4) Oversized outbound request (> 65,536 bytes) -> REQUEST_TOO_LARGE, 0 HTTP calls.
+        // 4) Oversized outbound request (> MAX_REQUEST_BYTES) -> REQUEST_TOO_LARGE, 0 HTTP calls.
         cfg.set(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
         store.setSessionCredential("sk-valid-key-123456", baseUrl());
-        String hugeMessage = "A".repeat(70_000);
+        String hugeMessage = "A".repeat(OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES + 4_096);
         NativeTurnException tooLarge = assertFailsWithTurnException(
                 provider.generateReply(turnRequest("req-huge", hugeMessage, ITEM_BRASS_HAND, false), CancellationToken.NONE));
         assertEquals(CloudErrorCategory.REQUEST_TOO_LARGE.errorCode(), tooLarge.errorCode());
@@ -504,9 +504,10 @@ class OpenAiCompatibleCloudProviderTest {
         assertEquals("empty_response", assertFailsWithTurnException(
                 provider.generateReply(turnRequest("req-e3", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
 
-        // 6a) Declared Content-Length > 131,072 bytes -> rejected immediately as RESPONSE_TOO_LARGE
+        // 6a) Declared Content-Length > MAX_RESPONSE_BYTES -> rejected immediately as RESPONSE_TOO_LARGE
         activeHandler.set((ex, body) -> {
-            byte[] big = ("{\"choices\":[{\"message\":{\"content\":\"" + "Y".repeat(150_000) + "\"}}]}")
+            byte[] big = ("{\"choices\":[{\"message\":{\"content\":\""
+                    + "Y".repeat(OpenAiCompatibleCloudProvider.MAX_RESPONSE_BYTES + 16_384) + "\"}}]}")
                     .getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
             ex.sendResponseHeaders(200, big.length);
@@ -526,7 +527,7 @@ class OpenAiCompatibleCloudProviderTest {
             try (OutputStream os = ex.getResponseBody()) {
                 os.write("{\"choices\":[{\"message\":{\"content\":\"".getBytes(StandardCharsets.UTF_8));
                 byte[] chunk = "X".repeat(8192).getBytes(StandardCharsets.UTF_8);
-                for (int i = 0; i < 30; i++) { // ~245 KB > 131,072 B
+                for (int i = 0; i < 40; i++) { // ~320 KB > 262,144 B
                     os.write(chunk);
                     os.flush();
                 }
@@ -1547,32 +1548,31 @@ class OpenAiCompatibleCloudProviderTest {
         String localSystemPrompt = localSent.getAsJsonArray("messages").get(0).getAsJsonObject()
                 .get("content").getAsString();
         List<String> expectedLocalTools = PlanningToolRegistry.availableToolNames(false);
-        assertEquals(8, expectedLocalTools.size());
-        for (String localTool : List.of(
-                "inspect_target",
-                "inspect_held_item",
-                "identify_mod",
-                "query_inventory",
-                "query_recipe",
-                "query_item_uses",
-                "query_observations",
-                "find_cross_mod_links")) {
-            assertTrue(expectedLocalTools.contains(localTool));
-            assertTrue(
-                    localSystemPrompt.contains(localTool),
-                    "Local-only planning system prompt must advertise local tool: " + localTool);
-        }
+        assertEquals(20, expectedLocalTools.size());
+        assertEquals("auto", localSent.get("tool_choice").getAsString());
+        List<String> localWireTools = extractWireToolNames(localSent);
+        assertEquals(expectedLocalTools, localWireTools);
+        assertFalse(localSystemPrompt.contains(PlanningToolRegistry.buildCompactPromptSchema(false)),
+                "Native mode must not dump compact tool schema into system prompt");
         assertTrue(
-                localSystemPrompt.contains("当前外部文档检索服务未连接")
-                        && localSystemPrompt.contains("External documentation retrieval is currently disconnected"),
+                localSystemPrompt.contains("当前外部文档检索服务未连接"),
                 "Local-only planning system prompt must explicitly state external retrieval is unavailable");
-        for (String externalTool : List.of(
-                "lookup_mod_documentation",
-                "search_gameplay_knowledge",
-                "retrieve_public_guide")) {
+        for (String externalTool : PlanningToolRegistry.externalToolNames()) {
             assertFalse(
                     localSystemPrompt.contains(externalTool),
                     "Local-only planning system prompt must NEVER mention unavailable external tool: " + externalTool);
+            assertFalse(localWireTools.contains(externalTool));
+        }
+        JsonObject localFallback = CloudPromptAssembler.buildTurnRequestPayload(
+                config, localOnlyReq, new CloudPromptAssembler.RequestProtocolOptions(false, null, false));
+        assertFalse(localFallback.has("tools"));
+        assertFalse(localFallback.has("tool_choice"));
+        String localFallbackSys = localFallback.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        assertTrue(localFallbackSys.contains(PlanningToolRegistry.buildCompactPromptSchema(false)));
+        assertTrue(localFallbackSys.contains("External documentation retrieval is currently disconnected"));
+        for (String externalTool : PlanningToolRegistry.externalToolNames()) {
+            assertFalse(localFallbackSys.contains(externalTool));
         }
 
         JsonObject localUserCtx = JsonParser.parseString(
@@ -1584,7 +1584,7 @@ class OpenAiCompatibleCloudProviderTest {
                 localPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
                 "Local-only planning_context exceeded 12KB budget: " + localPlanningBytes);
 
-        // 2) externalRetrievalAvailable == true -> advertises all 11 tools matching PlanningToolRegistry
+        // 2) externalRetrievalAvailable == true -> advertises all 23 tools matching PlanningToolRegistry
         PlanningTurnBundle fullToolsPlanning = buildSamplePlanningBundle("aria", false)
                 .withExternalRetrievalAvailable(true);
         assertTrue(fullToolsPlanning.externalRetrievalAvailable());
@@ -1596,21 +1596,26 @@ class OpenAiCompatibleCloudProviderTest {
         int fullTotalBytes = fullSentRaw.getBytes(StandardCharsets.UTF_8).length;
         assertTrue(
                 fullTotalBytes > 0 && fullTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
-                "Full-tools HTTP payload exceeded 64KB cap: " + fullTotalBytes);
+                "Full-tools HTTP payload exceeded MAX_REQUEST_BYTES cap: " + fullTotalBytes);
 
         JsonObject fullSent = JsonParser.parseString(fullSentRaw).getAsJsonObject();
         String fullSystemPrompt = fullSent.getAsJsonArray("messages").get(0).getAsJsonObject()
                 .get("content").getAsString();
         List<String> expectedAllTools = PlanningToolRegistry.availableToolNames(true);
-        assertEquals(11, expectedAllTools.size());
-        for (String toolName : expectedAllTools) {
-            assertTrue(
-                    fullSystemPrompt.contains(toolName),
-                    "External-available planning system prompt must advertise tool: " + toolName);
-        }
-        assertTrue(fullSystemPrompt.contains(PlanningToolRegistry.buildCompactPromptSchema(true)));
+        assertEquals(23, expectedAllTools.size());
+        assertEquals("auto", fullSent.get("tool_choice").getAsString());
+        assertEquals(expectedAllTools, extractWireToolNames(fullSent));
+        assertFalse(fullSystemPrompt.contains(PlanningToolRegistry.buildCompactPromptSchema(true)));
         assertFalse(fullSystemPrompt.contains("当前外部文档检索服务未连接"));
         assertFalse(fullSystemPrompt.contains("External documentation retrieval is currently disconnected"));
+        JsonObject fullFallback = CloudPromptAssembler.buildTurnRequestPayload(
+                config, fullToolsReq, new CloudPromptAssembler.RequestProtocolOptions(false, null, false));
+        assertFalse(fullFallback.has("tools"));
+        assertFalse(fullFallback.has("tool_choice"));
+        String fullFallbackSys = fullFallback.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        assertTrue(fullFallbackSys.contains(PlanningToolRegistry.buildCompactPromptSchema(true)));
+        assertTrue(fullFallbackSys.contains("\"tool_requests\""));
 
         JsonObject fullUserCtx = JsonParser.parseString(
                         fullSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
@@ -1642,6 +1647,16 @@ class OpenAiCompatibleCloudProviderTest {
         assertTrue(
                 oversizedPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
                 "Oversized full-tools planning_context exceeded 12KB budget: " + oversizedPlanningBytes);
+    }
+
+    private static List<String> extractWireToolNames(JsonObject payload) {
+        JsonArray arr = payload.getAsJsonArray("tools");
+        assertNotNull(arr, "Expected native tools[] array on payload");
+        List<String> names = new ArrayList<>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            names.add(arr.get(i).getAsJsonObject().getAsJsonObject("function").get("name").getAsString());
+        }
+        return names;
     }
 
     private static PlanningTurnBundle buildSamplePlanningBundle(String companionId, boolean oversized) {
@@ -1803,7 +1818,13 @@ class OpenAiCompatibleCloudProviderTest {
                 JsonObject plan = CloudPromptAssembler.buildTurnRequestPayload(cfg, planReq);
                 assertEquals(2_048, plan.get("max_completion_tokens").getAsInt());
                 assertFalse(plan.has("max_tokens"));
-                assertEquals("medium", plan.get("reasoning_effort").getAsString());
+                assertEquals("low", plan.get("reasoning_effort").getAsString());
+
+                CloudProviderConfig highBudgetCfg = new CloudProviderConfig(
+                        cfg.providerPreset(), cfg.baseUrl(), cfg.modelId(), cfg.timeoutMs(), 8_192);
+                JsonObject planHigh = CloudPromptAssembler.buildTurnRequestPayload(highBudgetCfg, planReq);
+                assertEquals(8_192, planHigh.get("max_completion_tokens").getAsInt());
+                assertEquals("medium", planHigh.get("reasoning_effort").getAsString());
 
                 JsonObject amb = CloudPromptAssembler.buildAmbientReactionPayload(cfg, ambReq);
                 assertEquals(512, amb.get("max_completion_tokens").getAsInt());

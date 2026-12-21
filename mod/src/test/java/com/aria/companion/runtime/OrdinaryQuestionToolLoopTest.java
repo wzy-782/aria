@@ -260,11 +260,13 @@ class OrdinaryQuestionToolLoopTest {
 
         assertEquals(2, localCloud.capturedBodies.size());
         for (int i = 0; i < 2; i++) {
-            String sysPrompt = extractSystemPrompt(localCloud.capturedBodies.get(i));
-            for (String localTool : PlanningToolRegistry.localToolNames()) {
-                assertTrue(sysPrompt.contains(localTool), "Missing local tool on round " + (i + 1) + ": " + localTool);
-            }
+            String raw = localCloud.capturedBodies.get(i);
+            String sysPrompt = extractSystemPrompt(raw);
+            List<String> wireTools = extractWireToolNames(raw);
+            assertEquals(PlanningToolRegistry.localToolNames(), wireTools,
+                    "Missing local tool in tools[] on round " + (i + 1));
             for (String extTool : PlanningToolRegistry.externalToolNames()) {
+                assertFalse(wireTools.contains(extTool), "Leaked external tool in tools[]: " + extTool);
                 assertFalse(sysPrompt.contains(extTool), "Leaked external tool when unavailable: " + extTool);
             }
         }
@@ -310,9 +312,8 @@ class OrdinaryQuestionToolLoopTest {
 
         assertEquals(2, extCloud.capturedBodies.size());
         String r1Sys = extractSystemPrompt(extCloud.capturedBodies.get(0));
-        for (String tool : PlanningToolRegistry.allToolNames()) {
-            assertTrue(r1Sys.contains(tool), "External-available ordinary prompt missing tool: " + tool);
-        }
+        assertEquals(PlanningToolRegistry.allToolNames(), extractWireToolNames(extCloud.capturedBodies.get(0)),
+                "External-available ordinary turn must advertise all 23 tools in tools[]");
         assertTrue(r1Sys.contains("LOCAL_RUNTIME_WINS"));
 
         JsonObject r2ToolCtx = extractUserContext(extCloud.capturedBodies.get(1)).getAsJsonObject("tool_context");
@@ -465,13 +466,16 @@ class OrdinaryQuestionToolLoopTest {
                 .future()
                 .get(5, TimeUnit.SECONDS);
 
-        assertEquals(3, cloud.capturedBodies.size(), "Must cap strictly at maxModelRounds == 3");
+        int expectedMaxRounds = PlanningToolExecutorPort.PlanningLoopConfig.DEFAULT_MAX_MODEL_ROUNDS;
+        int expectedMaxExternal = PlanningToolExecutorPort.PlanningLoopConfig.DEFAULT_MAX_EXTERNAL_RETRIEVALS;
+        assertEquals(expectedMaxRounds, cloud.capturedBodies.size(),
+                "Must cap strictly at maxModelRounds == " + expectedMaxRounds);
         assertNotNull(reply.usage);
-        assertEquals(3, reply.usage.inferenceRequests);
+        assertEquals(expectedMaxRounds, reply.usage.inferenceRequests);
         assertTrue(reply.usage.toolCalls <= PlanningToolExecutorPort.PlanningLoopConfig.DEFAULT_MAX_TOOL_CALLS,
-                "Total tool calls must not exceed 6, got " + reply.usage.toolCalls);
-        assertEquals(2, fakeExternal.callCount(),
-                "Actual external retrievals must cap strictly at 2, got " + fakeExternal.callCount());
+                "Total tool calls must not exceed default cap, got " + reply.usage.toolCalls);
+        assertEquals(expectedMaxExternal, fakeExternal.callCount(),
+                "Actual external retrievals must cap strictly at " + expectedMaxExternal + ", got " + fakeExternal.callCount());
         assertNull(reply.requestedPlanningTools, "Finalized reply must not leave pending tool requests");
         assertNotNull(reply.dialogue);
         assertFalse(reply.dialogue.isBlank(), "Budget-exhausted ordinary turn must produce grounded fallback dialogue");
@@ -931,16 +935,18 @@ class OrdinaryQuestionToolLoopTest {
             }
         };
 
+        int defaultMaxTools = PlanningToolExecutorPort.PlanningLoopConfig.DEFAULT_MAX_TOOL_CALLS;
+        int totalBatch = defaultMaxTools + 2;
         AtomicInteger roundDefault = new AtomicInteger(0);
         AtomicReference<NativeTurnRequest> round2DefaultReq = new AtomicReference<>();
         JavaTurnRuntime rtDefault = createLiveRuntime(liveProvider((req, token) -> {
             if (roundDefault.incrementAndGet() == 1) {
                 AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
-                List<PlanningToolRequest> eightReqs = new ArrayList<>();
-                for (int i = 1; i <= 8; i++) {
-                    eightReqs.add(new PlanningToolRequest("cap6-" + i, "inspect_held_item", Map.of(), "probe-" + i));
+                List<PlanningToolRequest> batchReqs = new ArrayList<>();
+                for (int i = 1; i <= totalBatch; i++) {
+                    batchReqs.add(new PlanningToolRequest("cap-" + i, "inspect_held_item", Map.of(), "probe-" + i));
                 }
-                r1.requestedPlanningTools = eightReqs;
+                r1.requestedPlanningTools = batchReqs;
                 return CompletableFuture.completedFuture(r1);
             }
             round2DefaultReq.set(req);
@@ -950,18 +956,23 @@ class OrdinaryQuestionToolLoopTest {
 
         HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
         AriaProtocolModels.CompanionReplyResponse replyDefault = rtDefault
-                .submitTurn(ordinaryRequest("req-rt-cap6", "批量查 8 次", shard, null))
+                .submitTurn(ordinaryRequest("req-rt-cap6", "批量查超限", shard, null))
                 .future()
                 .get(5, TimeUnit.SECONDS);
 
-        assertEquals(6, executedDefault.get(), "JavaTurnRuntime itself must stop executing tools at maxToolCalls=6");
-        assertEquals(6, replyDefault.usage.toolCalls);
+        assertEquals(defaultMaxTools, executedDefault.get(),
+                "JavaTurnRuntime itself must stop executing tools at default maxToolCalls");
+        assertEquals(defaultMaxTools, replyDefault.usage.toolCalls);
         assertEquals(2, roundDefault.get());
         TurnToolContext r2CtxDefault = round2DefaultReq.get().toolContext();
         assertNotNull(r2CtxDefault);
-        assertEquals(7, r2CtxDefault.toolHistory().size(), "Expected 6 OK calls + 1 TOOL_BUDGET_EXCEEDED sentinel");
-        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxDefault.toolHistory().get(6).statusCode());
-        assertEquals("cap6-7", r2CtxDefault.toolHistory().get(6).callId());
+        assertTrue(r2CtxDefault.finalRound(), "Exhausting maxToolCalls must reserve the next round as finalRound");
+        assertEquals(totalBatch, r2CtxDefault.toolHistory().size(),
+                "Expected 1:1 TOOL_BUDGET_EXCEEDED sentinels for every remaining request");
+        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxDefault.toolHistory().get(defaultMaxTools).statusCode());
+        assertEquals("cap-" + (defaultMaxTools + 1), r2CtxDefault.toolHistory().get(defaultMaxTools).callId());
+        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxDefault.toolHistory().get(defaultMaxTools + 1).statusCode());
+        assertEquals("cap-" + (defaultMaxTools + 2), r2CtxDefault.toolHistory().get(defaultMaxTools + 1).callId());
 
         // Case B: custom maxToolCalls=2, Round 1 returns 4 tool requests -> runtime stops at 2!
         AtomicInteger executedCustom = new AtomicInteger(0);
@@ -1029,9 +1040,11 @@ class OrdinaryQuestionToolLoopTest {
         assertEquals(2, replyCustom.usage.toolCalls);
         TurnToolContext r2CtxCustom = round2CustomReq.get().toolContext();
         assertNotNull(r2CtxCustom);
-        assertEquals(3, r2CtxCustom.toolHistory().size(), "Expected 2 OK calls + 1 TOOL_BUDGET_EXCEEDED sentinel");
+        assertEquals(4, r2CtxCustom.toolHistory().size(), "Expected 2 OK calls + 2 TOOL_BUDGET_EXCEEDED sentinels");
         assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxCustom.toolHistory().get(2).statusCode());
         assertEquals("cap2-3", r2CtxCustom.toolHistory().get(2).callId());
+        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxCustom.toolHistory().get(3).statusCode());
+        assertEquals("cap2-4", r2CtxCustom.toolHistory().get(3).callId());
     }
 
     @Test
@@ -1416,7 +1429,7 @@ class OrdinaryQuestionToolLoopTest {
         TurnToolContext oversizedToolCtx = new TurnToolContext(
                 true, true, addedEv, docs, history, 2, 2, List.of("initial_note"));
 
-        String paddingMsg = "请综合分析这些物品的配方与用途：" + "A".repeat(42_000);
+        String paddingMsg = "请综合分析这些物品的配方与用途：" + "A".repeat(162_000);
         NativeTurnRequest req = ordinaryRequest(
                         "req-trim-64k",
                         paddingMsg,
@@ -1955,6 +1968,16 @@ class OrdinaryQuestionToolLoopTest {
         return "{\"id\":\"chatcmpl-ord-test\",\"model\":\"gpt-4.1-mini\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
                 + ProtocolConstants.GSON.toJson(assistantContent)
                 + "}}],\"usage\":{\"prompt_tokens\":200,\"completion_tokens\":40,\"total_tokens\":240}}";
+    }
+
+    private static List<String> extractWireToolNames(String rawHttpBody) {
+        JsonArray arr = JsonParser.parseString(rawHttpBody).getAsJsonObject().getAsJsonArray("tools");
+        assertNotNull(arr, "Expected native tools[] array");
+        List<String> names = new ArrayList<>(arr.size());
+        for (JsonElement el : arr) {
+            names.add(el.getAsJsonObject().getAsJsonObject("function").get("name").getAsString());
+        }
+        return names;
     }
 
     private static String extractSystemPrompt(String rawHttpBody) {

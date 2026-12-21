@@ -293,7 +293,9 @@
             "retrievedAtMs": 20000
           }
         ],
-        "guardNotes": []
+        "guardNotes": [],
+        "content": "",
+        "untrustedDocument": true
       },
       {
         "callId": "tool-2",
@@ -304,7 +306,9 @@
         "summary": "Observed 1 structure: mysticarcana:starlight_ruin",
         "addedLocalEvidence": [],
         "addedExternalDocs": [],
-        "guardNotes": []
+        "guardNotes": [],
+        "content": "",
+        "untrustedDocument": false
       }
     ],
     "planningRoundsExecuted": 1,

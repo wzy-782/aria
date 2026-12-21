@@ -2,6 +2,7 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.planning.tools.PlanningToolRegistry;
 import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
@@ -775,9 +776,10 @@ class CompanionPersonaPromptTest {
                     companion + " wire system prompt must not leak " + COMPANION_ZH_NAMES.get(other));
         }
 
+        String scannedSystemPrompt = systemPrompt.replace(PlanningToolRegistry.TOOL_GET_PLANNING_SNAPSHOT, "");
         for (String forbidden : LAYER3_AND_INSTITUTIONAL_BANNED_TERMS) {
             assertFalse(
-                    systemPrompt.contains(forbidden),
+                    scannedSystemPrompt.contains(forbidden),
                     companion + " wire system prompt must not leak Layer-3/institutional term: " + forbidden);
         }
         for (String v1Term : V1_AND_SECRET_BANNED_TERMS) {

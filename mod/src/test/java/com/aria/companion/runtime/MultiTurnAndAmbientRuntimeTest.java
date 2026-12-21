@@ -4021,7 +4021,7 @@ class MultiTurnAndAmbientRuntimeTest {
                     NativeTurnHandle handle = rt.submitTurn(turnReq("req-dl-nb-1", SESSION_A, "背包里有什么？"));
                     assertTrue(entered.await(3, TimeUnit.SECONDS));
                     awaitInsidePreDeadlineWindow(submitNanos, windowTimeoutMs);
-                    AriaProtocolModels.CompanionReplyResponse late = matchingReply(reqRef.get(), "我先查一下背包。");
+                    AriaProtocolModels.CompanionReplyResponse late = matchingReply(reqRef.get(), "目前看手头还缺一些线索。");
                     late.requestedPlanningTools = List.of(
                             new PlanningToolRequest("t1", "inspect_held_item", Map.of(), "late"));
                     late.mood = CompanionMood.HAPPY.id();
@@ -4031,7 +4031,7 @@ class MultiTurnAndAmbientRuntimeTest {
 
                     AriaProtocolModels.CompanionReplyResponse reply = handle.future().get(3, TimeUnit.SECONDS);
                     assertTrue(reply.missingFacts.contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE));
-                    assertEquals("我先查一下背包。", reply.dialogue);
+                    assertEquals("目前看手头还缺一些线索。", reply.dialogue);
                     assertFalse(reply.moodExplicit, "non-blank timeout fallback must clear moodExplicit");
                     assertEquals("calm", reply.mood);
                     assertNull(reply.addressedObservationId);
@@ -4070,7 +4070,7 @@ class MultiTurnAndAmbientRuntimeTest {
                     NativeTurnHandle handle = rt.submitTurn(turnReq("req-dl-nb-2", SESSION_A, "背包里有什么？"));
                     assertTrue(entered.await(3, TimeUnit.SECONDS));
                     awaitInsidePreDeadlineWindow(submitNanos, windowTimeoutMs);
-                    AriaProtocolModels.CompanionReplyResponse late = matchingReply(reqRef.get(), "我先查一下背包。");
+                    AriaProtocolModels.CompanionReplyResponse late = matchingReply(reqRef.get(), "目前看手头还缺一些线索。");
                     late.requestedPlanningTools = List.of(
                             new PlanningToolRequest("t2", "inspect_held_item", Map.of(), "late"));
                     late.mood = CompanionMood.HAPPY.id();
@@ -4080,7 +4080,7 @@ class MultiTurnAndAmbientRuntimeTest {
 
                     AriaProtocolModels.CompanionReplyResponse reply = handle.future().get(3, TimeUnit.SECONDS);
                     assertTrue(reply.missingFacts.contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE));
-                    assertEquals("我先查一下背包。", reply.dialogue);
+                    assertEquals("目前看手头还缺一些线索。", reply.dialogue);
                     assertFalse(reply.moodExplicit, "non-blank timeout fallback must clear moodExplicit");
                     assertEquals("calm", reply.mood);
                     assertNull(reply.addressedObservationId);

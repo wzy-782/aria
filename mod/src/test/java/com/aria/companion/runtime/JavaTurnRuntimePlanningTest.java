@@ -471,7 +471,10 @@ class JavaTurnRuntimePlanningTest {
                         .future()
                         .get(5, TimeUnit.SECONDS);
 
-        assertEquals(3, roundCounter.get(), "Must cap strictly at maxModelRounds == 3");
+        assertEquals(
+                PlanningToolExecutorPort.PlanningLoopConfig.DEFAULT_MAX_MODEL_ROUNDS,
+                roundCounter.get(),
+                "Must cap strictly at default maxModelRounds");
         assertEquals(bundle.groundedReplyZh(), reply.dialogue, "Empty final tool-only round must fall back to grounded reply");
         assertTrue(reply.planningResult.guardNotes().contains("planning_loop_budget_reached_fallback"));
         assertTrue(reply.planningResult.offlineFallbackUsed());
@@ -669,22 +672,20 @@ class JavaTurnRuntimePlanningTest {
                     .get(5, TimeUnit.SECONDS);
 
             assertEquals(2, capturedBodies.size(), "Expected exactly 2 outbound HTTP rounds");
-            List<String> allElevenTools = PlanningToolRegistry.availableToolNames(true);
-            assertEquals(11, allElevenTools.size());
+            List<String> allTools = PlanningToolRegistry.availableToolNames(true);
+            assertEquals(23, allTools.size());
 
             for (int i = 0; i < 2; i++) {
                 String rawBody = capturedBodies.get(i);
                 assertTrue(
                         rawBody.getBytes(StandardCharsets.UTF_8).length <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
-                        "Round " + (i + 1) + " payload exceeded 64KB cap");
+                        "Round " + (i + 1) + " payload exceeded MAX_REQUEST_BYTES cap");
                 JsonObject sent = JsonParser.parseString(rawBody).getAsJsonObject();
                 String sysPrompt = sent.getAsJsonArray("messages").get(0).getAsJsonObject()
                         .get("content").getAsString();
-                for (String tool : allElevenTools) {
-                    assertTrue(
-                            sysPrompt.contains(tool),
-                            "Round " + (i + 1) + " system prompt must preserve all 11 tools; missing: " + tool);
-                }
+                assertEquals(allTools, extractWireToolNames(sent),
+                        "Round " + (i + 1) + " native tools[] must preserve all 23 tools");
+                assertEquals("auto", sent.get("tool_choice").getAsString());
                 assertFalse(
                         sysPrompt.contains("当前外部文档检索服务未连接"),
                         "Round " + (i + 1) + " system prompt must NOT claim external retrieval is disconnected");
@@ -780,12 +781,12 @@ class JavaTurnRuntimePlanningTest {
                 JsonObject sent = JsonParser.parseString(capturedBodies.get(i)).getAsJsonObject();
                 String sysPrompt = sent.getAsJsonArray("messages").get(0).getAsJsonObject()
                         .get("content").getAsString();
-                for (String localTool : PlanningToolRegistry.localToolNames()) {
-                    assertTrue(
-                            sysPrompt.contains(localTool),
-                            "Round " + (i + 1) + " local-only prompt missing local tool: " + localTool);
-                }
+                List<String> wireTools = extractWireToolNames(sent);
+                assertEquals(PlanningToolRegistry.localToolNames(), wireTools,
+                        "Round " + (i + 1) + " local-only tools[] mismatch");
                 for (String externalTool : PlanningToolRegistry.externalToolNames()) {
+                    assertFalse(wireTools.contains(externalTool),
+                            "Round " + (i + 1) + " local-only tools[] leaked external tool: " + externalTool);
                     assertFalse(
                             sysPrompt.contains(externalTool),
                             "Round " + (i + 1) + " local-only prompt leaked external tool: " + externalTool);
@@ -797,6 +798,16 @@ class JavaTurnRuntimePlanningTest {
             }
             mockServer.stop(0);
         }
+    }
+
+    private static List<String> extractWireToolNames(JsonObject sent) {
+        var arr = sent.getAsJsonArray("tools");
+        assertNotNull(arr, "Expected native tools[] array");
+        List<String> names = new ArrayList<>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            names.add(arr.get(i).getAsJsonObject().getAsJsonObject("function").get("name").getAsString());
+        }
+        return names;
     }
 
     @Test

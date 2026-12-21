@@ -78,6 +78,59 @@ final class CloudTextSanitizer {
         return stripTrailingHighSurrogates(out.toString().trim());
     }
 
+    static String sanitizeMultiline(String raw, int maxLen) {
+        if (raw == null || raw.isEmpty() || maxLen <= 0) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(Math.min(raw.length(), maxLen));
+        int len = raw.length();
+        boolean prevNewline = false;
+        boolean truncated = false;
+        for (int i = 0; i < len; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '\r' || ch == '\n') {
+                if (ch == '\r' && i + 1 < len && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                if (!prevNewline && !out.isEmpty()) {
+                    if (out.length() >= maxLen) {
+                        truncated = true;
+                        break;
+                    }
+                    out.append('\n');
+                    prevNewline = true;
+                }
+                continue;
+            }
+            if (ch == '\t') {
+                ch = ' ';
+            } else if (ch < 0x20 || ch == 0x7F) {
+                continue;
+            }
+            if (out.length() >= maxLen) {
+                truncated = true;
+                break;
+            }
+            out.append(ch);
+            prevNewline = false;
+        }
+        String result = out.toString().trim();
+        if (truncated && result.length() == maxLen && maxLen > 1) {
+            int cut = maxLen - 1;
+            while (cut > 0 && Character.isHighSurrogate(result.charAt(cut - 1))) {
+                cut--;
+            }
+            return result.substring(0, cut) + "…";
+        }
+        return stripTrailingHighSurrogates(result);
+    }
+
     static String sanitizeSingleLine(String raw, int maxLen) {
         if (raw == null || raw.isEmpty() || maxLen <= 0) {
             return "";

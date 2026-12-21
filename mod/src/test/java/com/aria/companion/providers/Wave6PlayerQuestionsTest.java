@@ -146,7 +146,8 @@ class Wave6PlayerQuestionsTest {
         String ask = "你要是在我这个处境会花这段时间干点啥？";
         var result = ask(ask, false, List.of(), "{\"tool_requests\":[{\"tool_name\":\"plan_next_step\",\"arguments\":{}}]}",
                 "先找一棵树，砍下三块原木，做个工作台放在这儿。这样就有地方做工具了。");
-        assertTrue(messages.getFirst().toString().contains("plan_next_step"));
+        String firstTools = messages.getFirst().getAsJsonArray("tools").toString();
+        assertTrue(firstTools.contains("get_planning_snapshot") && firstTools.contains("get_modpack_overview"));
         assertTrue(context().has("planning_context"));
         assertEquals(ask, context().get("player_message").getAsString());
         assertEquals(2, messages.size());
