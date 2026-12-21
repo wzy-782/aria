@@ -3,8 +3,11 @@ package com.aria.companion.client;
 import com.aria.companion.tools.LocalGuideIndex;
 import com.aria.companion.tools.LocalGuideIndex.Article;
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
@@ -59,6 +62,7 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
     private static final int MAX_MACRO_CHARS = 128;
     private static final int MAX_EXPANDED_CHARS = 48 << 10;
     private static final int MAX_CATEGORY_DEPTH = 4;
+    private static final int MAX_JSON_DEPTH = 32;
 
     private static final String LOCALE = "(?:zh_cn|en_us)";
     private static final String PART = "[a-z0-9_-]{1,80}";
@@ -78,7 +82,9 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
     private static final Pattern SAFE_FLAG = Pattern.compile("[a-zA-Z0-9_.:,&|!-]{1,160}");
     private static final Pattern RESTRICTED_FLAG = Pattern.compile(
             "(?i)secret|hidden|spoiler|gate|locked|debug|advancement");
-    private static final Pattern FRONTMATTER_GATE = Pattern.compile("(?im)^(?:secret|hidden|locked)\\s*:\\s*true\\b");
+    private static final Pattern FRONTMATTER_GATE = Pattern.compile(
+            "(?im)^[ \\t]*(?:(?:secret|hidden|locked)[ \\t]*:[ \\t]*(?:true|\"true\"|'true')(?=[ \\t]*(?:#|$))"
+                    + "|advancement[ \\t]*:[ \\t]*(?!(?:\"[ \\t]*\"|'[ \\t]*')?[ \\t]*(?:#|$))\\S)");
     private static final Pattern MD_TITLE = Pattern.compile("(?m)^#\\s+(.+)$");
     private static final TypeAdapter<JsonObject> OBJECT = new Gson().getAdapter(JsonObject.class);
     private static final Pattern MOD_ID = Pattern.compile("[a-z][a-z0-9_]{1,63}");
@@ -209,22 +215,24 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             return new BookMeta(owner, i18n, Map.copyOf(macros), Pattern.compile(regex.toString()));
         }
 
-        /** Single non-recursive pass, longest key first; returns null if expansion exceeds the cap. */
-        String expand(String raw) {
+        /** Single non-recursive pass, longest key first; returns null if input or expansion exceeds the cap. */
+        String expand(String raw, int maxChars) {
+            int cap = Math.min(maxChars, MAX_EXPANDED_CHARS);
+            if (raw.length() > cap) return null;
             if (macroPattern == null || raw.isEmpty()) return raw;
             Matcher m = macroPattern.matcher(raw);
+            if (!m.find()) return raw;
             StringBuilder out = new StringBuilder(raw.length());
             int last = 0;
-            while (m.find()) {
+            do {
                 String replacement = macros.getOrDefault(m.group(), m.group());
-                if (out.length() + (m.start() - last) + replacement.length() > MAX_EXPANDED_CHARS) {
+                if (out.length() + (m.start() - last) + replacement.length() > cap) {
                     return null;
                 }
                 out.append(raw, last, m.start()).append(replacement);
                 last = m.end();
-            }
-            if (last == 0) return raw;
-            if (out.length() + (raw.length() - last) > MAX_EXPANDED_CHARS) return null;
+            } while (m.find());
+            if (out.length() + (raw.length() - last) > cap) return null;
             return out.append(raw, last, raw.length()).toString();
         }
     }
@@ -281,6 +289,57 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             }
         }
 
+        // Reject duplicate keys on every nested object so a second key cannot overwrite a Patchouli gate.
+        JsonObject strictObject(String path) {
+            String raw = texts.get(path);
+            if (raw == null || raw.isBlank()) return null;
+            try (JsonReader reader = new JsonReader(new StringReader(raw))) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) return null;
+                JsonElement parsed = readStrictElement(reader, 0);
+                return parsed != null && reader.peek() == JsonToken.END_DOCUMENT ? parsed.getAsJsonObject() : null;
+            } catch (IOException | RuntimeException malformed) {
+                return null;
+            }
+        }
+
+        private static JsonElement readStrictElement(JsonReader reader, int depth) throws IOException {
+            if (depth > MAX_JSON_DEPTH) return null;
+            return switch (reader.peek()) {
+                case BEGIN_OBJECT -> {
+                    JsonObject obj = new JsonObject();
+                    reader.beginObject();
+                    while (reader.hasNext()) {
+                        String key = reader.nextName();
+                        if (obj.has(key)) yield null;
+                        JsonElement value = readStrictElement(reader, depth + 1);
+                        if (value == null) yield null;
+                        obj.add(key, value);
+                    }
+                    reader.endObject();
+                    yield obj;
+                }
+                case BEGIN_ARRAY -> {
+                    JsonArray arr = new JsonArray();
+                    reader.beginArray();
+                    while (reader.hasNext()) {
+                        JsonElement value = readStrictElement(reader, depth + 1);
+                        if (value == null) yield null;
+                        arr.add(value);
+                    }
+                    reader.endArray();
+                    yield arr;
+                }
+                case STRING -> new JsonPrimitive(reader.nextString());
+                case NUMBER -> new JsonPrimitive(reader.nextDouble());
+                case BOOLEAN -> new JsonPrimitive(reader.nextBoolean());
+                case NULL -> {
+                    reader.nextNull();
+                    yield JsonNull.INSTANCE;
+                }
+                default -> null;
+            };
+        }
+
         Map<String, String> names(String locale) {
             JsonObject lang = object("lang/" + locale + ".json");
             if (lang == null) return Map.of();
@@ -301,14 +360,31 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
 
         private static String stripFrontmatter(String source) {
             String unified = source.replace("\r\n", "\n").replace('\r', '\n');
-            if (!unified.startsWith("---\n")) return unified;
-            int close = unified.indexOf("\n---", 4);
-            if (close < 0) return "";
-            int after = close + 4;
-            if (after < unified.length() && unified.charAt(after) != '\n') return "";
-            String front = unified.substring(4, close);
-            if (FRONTMATTER_GATE.matcher(front).find()) return "";
-            return after < unified.length() ? unified.substring(after + 1) : "";
+            int firstNl = unified.indexOf('\n');
+            if (firstNl < 0 || !isFrontmatterFence(unified, 0, firstNl)) return unified;
+            int frontStart = firstNl + 1;
+            int lineStart = frontStart;
+            while (lineStart <= unified.length()) {
+                int nl = unified.indexOf('\n', lineStart);
+                int lineEnd = nl < 0 ? unified.length() : nl;
+                if (isFrontmatterFence(unified, lineStart, lineEnd)) {
+                    String front = unified.substring(frontStart, lineStart);
+                    if (FRONTMATTER_GATE.matcher(front).find()) return "";
+                    return nl < 0 ? "" : unified.substring(nl + 1);
+                }
+                if (nl < 0) break;
+                lineStart = nl + 1;
+            }
+            return "";
+        }
+
+        private static boolean isFrontmatterFence(String s, int start, int end) {
+            if (end - start < 3 || !s.startsWith("---", start)) return false;
+            for (int i = start + 3; i < end; i++) {
+                char c = s.charAt(i);
+                if (c != ' ' && c != '\t') return false;
+            }
+            return true;
         }
 
         private static String siblingLocalePath(String path) {
@@ -317,6 +393,34 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             if (path.contains("/_zh_cn/")) return path.replace("/_zh_cn/", "/_en_us/");
             if (path.contains("/_en_us/")) return path.replace("/_en_us/", "/_zh_cn/");
             return null;
+        }
+
+        // Covers both paired locale dirs and GuideME root-English layouts (including nested subdirs).
+        private boolean hasBlockedMarkdownSibling(String path) {
+            String base = path;
+            for (String loc : ALLOWED_LOCALE_DIRS) {
+                String marker = "/" + loc + "/";
+                int idx = path.indexOf(marker);
+                if (idx >= 0) {
+                    base = path.substring(0, idx) + "/" + path.substring(idx + marker.length());
+                    if (isBlockedMarkdown(base)) return true;
+                    break;
+                }
+            }
+            for (int slash = base.indexOf('/'); slash >= 0; slash = base.indexOf('/', slash + 1)) {
+                String prefix = base.substring(0, slash + 1);
+                String suffix = base.substring(slash + 1);
+                for (String loc : ALLOWED_LOCALE_DIRS) {
+                    String candidate = prefix + loc + "/" + suffix;
+                    if (!candidate.equals(path) && isBlockedMarkdown(candidate)) return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isBlockedMarkdown(String path) {
+            String other = texts.get(path);
+            return other != null && unwrap(stripFrontmatter(other)).isBlank();
         }
 
         List<Article> articles(String mod, Map<String, String> en, Map<String, String> zh) {
@@ -341,9 +445,7 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
                 } else if (path.endsWith(".md")) {
                     String body = stripFrontmatter(file.getValue());
                     String raw = unwrap(body);
-                    String sibling = siblingLocalePath(path);
-                    String other = sibling == null ? null : texts.get(sibling);
-                    if (raw.isBlank() || (other != null && unwrap(stripFrontmatter(other)).isBlank())) continue;
+                    if (raw.isBlank() || hasBlockedMarkdownSibling(path)) continue;
                     Matcher heading = MD_TITLE.matcher(body);
                     String title = heading.find() && heading.group(1).strip().length() <= 96
                             ? heading.group(1).strip() : slug.replace('_', ' ');
@@ -467,7 +569,7 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             String book = bookRoot(path);
             BookMeta meta = books.get(book);
             if (meta == null) return;
-            JsonObject entry = object(path);
+            JsonObject entry = strictObject(path);
             Set<String> flags = new LinkedHashSet<>();
             if (!validEntry(entry, flags)) return;
             String category = string(entry.get("category"));
@@ -476,7 +578,7 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             String translated = path.replace("/en_us/entries/", "/zh_cn/entries/");
             JsonObject local = null;
             if (texts.containsKey(translated)) {
-                local = object(translated);
+                local = strictObject(translated);
                 if (!validEntry(local, flags) || !category.equals(string(local.get("category")))) return;
             }
 
@@ -510,12 +612,12 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
             for (int depth = 0; depth <= MAX_CATEGORY_DEPTH; depth++) {
                 if (!current.startsWith(mod + ":") || !visited.add(current)) return false;
                 String categoryPath = "/categories/" + current.substring(mod.length() + 1) + ".json";
-                JsonObject enCat = object(book + "en_us" + categoryPath);
+                JsonObject enCat = strictObject(book + "en_us" + categoryPath);
                 if (!validCategory(enCat, flags)) return false;
                 String enParent = string(enCat.get("parent"));
                 String translatedCategory = book + "zh_cn" + categoryPath;
                 if (texts.containsKey(translatedCategory)) {
-                    JsonObject zhCat = object(translatedCategory);
+                    JsonObject zhCat = strictObject(translatedCategory);
                     if (!validCategory(zhCat, flags) || !enParent.equals(string(zhCat.get("parent")))) return false;
                 }
                 if (enParent.isEmpty()) return true;
@@ -527,12 +629,14 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
         private static Article article(JsonObject entry, String articleId, String slug, boolean chinese,
                 BookMeta meta, Map<String, String> localeLang, Map<String, String> enLang, Set<String> flags) {
             if (!entry.has("pages") || !entry.get("pages").isJsonArray()) return null;
+            int[] remaining = {MAX_EXPANDED_CHARS};
             StringBuilder text = new StringBuilder();
             for (JsonElement element : entry.getAsJsonArray("pages")) {
                 if (isString(element)) {
-                    String resolved = resolveAndExpand(element.getAsString(), meta, localeLang, enLang);
+                    String resolved = resolveAndExpand(element.getAsString(), meta, localeLang, enLang, remaining);
                     if (resolved == null) return null;
                     appendBlock(text, unwrap(resolved));
+                    if (text.length() > MAX_EXPANDED_CHARS) return null;
                     continue;
                 }
                 if (!element.isJsonObject()) return null;
@@ -544,14 +648,15 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
 
                 String rawTitle = string(page.get("title"));
                 if (rawTitle.isBlank()) rawTitle = string(page.get("name"));
-                String title = resolveAndExpand(rawTitle, meta, localeLang, enLang);
-                String pageText = resolveAndExpand(string(page.get("text")), meta, localeLang, enLang);
-                if (title == null || pageText == null) return null;
+                String title = resolveAndExpand(rawTitle, meta, localeLang, enLang, remaining);
+                if (title == null) return null;
+                String pageText = resolveAndExpand(string(page.get("text")), meta, localeLang, enLang, remaining);
+                if (pageText == null) return null;
                 if (!title.isBlank()) appendBlock(text, unwrap(title));
                 if (!pageText.isBlank()) appendBlock(text, unwrap(pageText));
                 if (type.equals("link") || type.equals("patchouli:link")) {
                     // Never expose external URLs from link pages.
-                    String linkText = resolveAndExpand(string(page.get("link_text")), meta, localeLang, enLang);
+                    String linkText = resolveAndExpand(string(page.get("link_text")), meta, localeLang, enLang, remaining);
                     if (linkText == null) return null;
                     if (!linkText.isBlank()) appendBlock(text, unwrap(linkText));
                 }
@@ -559,22 +664,26 @@ public final class LocalGuideReloadListener implements PreparableReloadListener 
                 appendRef(text, "entity", string(page.get("entity")));
                 appendRef(text, "recipe", string(page.get("recipe")));
                 appendRef(text, "recipe", string(page.get("recipe2")));
+                if (text.length() > MAX_EXPANDED_CHARS) return null;
             }
             String body = text.toString().strip();
             if (body.isBlank()) return null;
-            String name = resolveAndExpand(string(entry.get("name")), meta, localeLang, enLang);
+            String name = resolveAndExpand(string(entry.get("name")), meta, localeLang, enLang, remaining);
             if (name == null || name.isBlank()) return null;
             String note = flags.isEmpty() ? "" : "[条件模块/配置: " + String.join(", ", flags) + "]";
             return new Article(articleId, slug, name, body, chinese, "patchouli", note);
         }
 
         private static String resolveAndExpand(
-                String raw, BookMeta meta, Map<String, String> localeLang, Map<String, String> enLang) {
+                String raw, BookMeta meta, Map<String, String> localeLang, Map<String, String> enLang, int[] remaining) {
             if (raw.isEmpty()) return "";
             String resolved = meta.i18n()
                     ? localeLang.getOrDefault(raw, enLang.getOrDefault(raw, raw))
                     : raw;
-            return meta.expand(resolved);
+            String expanded = meta.expand(resolved, remaining[0]);
+            if (expanded == null) return null;
+            remaining[0] -= expanded.length();
+            return expanded;
         }
 
         private static void appendBlock(StringBuilder out, String value) {

@@ -540,6 +540,139 @@ class LocalGuideReloadListenerTest {
         assertFalse(port.read("codex", "guide/fm_note", 0, 1000).found());
     }
 
+    @Test
+    void patchouliRejectsI18nAndMultiPageMacroAmplification() {
+        Pack pack = new Pack("amp");
+        String iroot = "patchouli_books/ibook/";
+        pack.metadata.put(iroot + "book.json", "{\"name\":\"IBook\",\"use_resource_pack\":true,\"i18n\":true}");
+        pack.add(iroot + "en_us/categories/main.json", "{\"name\":\"Main\"}");
+        String huge = "A".repeat(60_000);
+        String chunk = "B".repeat(10_000);
+        pack.add("lang/en_us.json", "{\"k.huge\":\"" + huge + "\",\"k.chunk\":\"" + chunk + "\",\"k.ok\":\"Safe text.\"}");
+        pack.add(iroot + "en_us/entries/single_huge.json",
+                "{\"name\":\"Huge\",\"category\":\"amp:main\",\"pages\":[\"k.huge\"]}");
+        pack.add(iroot + "en_us/entries/multi_i18n.json",
+                "{\"name\":\"Multi\",\"category\":\"amp:main\",\"pages\":[\"k.chunk\",\"k.chunk\",\"k.chunk\",\"k.chunk\",\"k.chunk\"]}");
+        pack.add(iroot + "en_us/entries/multi_i18n_late.json",
+                "{\"name\":\"MultiLate\",\"category\":\"amp:main\",\"pages\":[\"k.chunk\",\"k.chunk\",\"k.chunk\",\"k.chunk\",\"k.chunk\","
+                        + "{\"type\":\"text\",\"text\":\"late\",\"secret\":true}]}");
+        pack.add(iroot + "en_us/entries/ok_i18n.json",
+                "{\"name\":\"Ok\",\"category\":\"amp:main\",\"pages\":[\"k.ok\"]}");
+
+        String mroot = "patchouli_books/mbook/";
+        String macroVal = "M".repeat(128);
+        pack.metadata.put(mroot + "book.json",
+                "{\"name\":\"MBook\",\"use_resource_pack\":true,\"macros\":{\"@\":\"" + macroVal + "\"}}");
+        pack.add(mroot + "en_us/categories/main.json", "{\"name\":\"Main\"}");
+        String page300 = "@".repeat(300); // 38,400 chars per page (< 48 KiB alone, 76,800 across 2 pages)
+        pack.add(mroot + "en_us/entries/multi_macro.json",
+                "{\"name\":\"Bomb\",\"category\":\"amp:main\",\"pages\":[\"" + page300 + "\",\"" + page300 + "\"]}");
+        pack.add(mroot + "en_us/entries/plain_no_macro.json",
+                "{\"name\":\"Plain\",\"category\":\"amp:main\",\"pages\":[\"No macros here.\"]}");
+        pack.add(mroot + "en_us/entries/small_macro.json",
+                "{\"name\":\"Small\",\"category\":\"amp:main\",\"pages\":[\"One @ ok.\"]}");
+
+        try (var resources = manager(pack)) {
+            load(resources);
+        }
+        var port = LocalGuideIndex.port();
+        assertFalse(port.read("amp", "single_huge", 0, 1000).found());
+        assertFalse(port.read("amp", "multi_i18n", 0, 1000).found());
+        assertFalse(port.read("amp", "multi_i18n_late", 0, 1000).found());
+        assertTrue(port.read("amp", "ok_i18n", 0, 1000).found());
+        assertFalse(port.read("amp", "multi_macro", 0, 1000).found());
+        assertEquals("No macros here.", port.read("amp", "plain_no_macro", 0, 1000).text());
+        assertTrue(port.read("amp", "small_macro", 0, 1000).text().contains(macroVal));
+    }
+
+    @Test
+    void patchouliRejectsDuplicateKeysAndExcessDepthWhileLangAllowsDuplicates() {
+        Pack pack = new Pack("dup");
+        String root = "patchouli_books/notes/";
+        String cats = root + "en_us/categories/";
+        String ents = root + "en_us/entries/";
+        pack.metadata.put(root + "book.json", "{\"name\":\"Notes\",\"use_resource_pack\":true}");
+        pack.add("lang/en_us.json", "{\"item.dup.bell\":\"Old Bell\",\"item.dup.bell\":\"New Bell\"}");
+        pack.add(cats + "tools.json", "{\"name\":\"Tools\"}");
+        pack.add(cats + "dup_cat.json", "{\"name\":\"Tools\",\"secret\":true,\"secret\":false}");
+        pack.add(cats + "dup_parent.json", "{\"name\":\"Tools\",\"parent\":\"dup:missing\",\"parent\":\"\"}");
+        pack.add(cats + "zh_dup_cat.json", "{\"name\":\"Tools\"}");
+        pack.add(root + "zh_cn/categories/zh_dup_cat.json", "{\"name\":\"工具\",\"advancement\":\"dup:x\",\"advancement\":\"\"}");
+
+        pack.add(ents + "ok.json", "{\"name\":\"Ok\",\"category\":\"dup:tools\",\"pages\":[\"Clean body.\"]}");
+        pack.add(ents + "dup_vis.json",
+                "{\"name\":\"Lamp\",\"category\":\"dup:tools\",\"secret\":true,\"secret\":false,\"pages\":[\"Body.\"]}");
+        pack.add(ents + "dup_null_vis.json",
+                "{\"name\":\"Lamp\",\"category\":\"dup:tools\",\"secret\":null,\"secret\":false,\"pages\":[\"Body.\"]}");
+        pack.add(ents + "dup_page.json",
+                "{\"name\":\"Lamp\",\"category\":\"dup:tools\",\"pages\":[{\"type\":\"text\",\"flag\":\"dup:secret\",\"flag\":\"\",\"text\":\"Body.\"}]}");
+        pack.add(ents + "dup_nested_item.json",
+                "{\"name\":\"Lamp\",\"category\":\"dup:tools\",\"pages\":[{\"type\":\"spotlight\",\"item\":{\"item\":\"dup:a\",\"item\":\"dup:b\"},\"text\":\"Body.\"}]}");
+        pack.add(ents + "in_dup_cat.json", "{\"name\":\"X\",\"category\":\"dup:dup_cat\",\"pages\":[\"Body.\"]}");
+        pack.add(ents + "in_dup_parent.json", "{\"name\":\"X\",\"category\":\"dup:dup_parent\",\"pages\":[\"Body.\"]}");
+        pack.add(ents + "in_zh_dup_cat.json", "{\"name\":\"X\",\"category\":\"dup:zh_dup_cat\",\"pages\":[\"Body.\"]}");
+        pack.add(ents + "dup_zh_entry.json", "{\"name\":\"X\",\"category\":\"dup:tools\",\"pages\":[\"Body.\"]}");
+        pack.add(root + "zh_cn/entries/dup_zh_entry.json",
+                "{\"name\":\"X\",\"category\":\"dup:tools\",\"advancement\":\"dup:boss\",\"advancement\":\"\",\"pages\":[\"Body.\"]}");
+        String deep = "{\"a\":".repeat(40) + "1" + "}".repeat(40);
+        pack.add(ents + "too_deep.json",
+                "{\"name\":\"Deep\",\"category\":\"dup:tools\",\"pages\":[{\"type\":\"multiblock\",\"multiblock\":" + deep + ",\"text\":\"Body.\"}]}");
+
+        try (var resources = manager(pack)) {
+            load(resources);
+        }
+        assertEquals("New Bell", englishName("dup:bell", "ITEM"));
+        var port = LocalGuideIndex.port();
+        assertTrue(port.read("dup", "ok", 0, 1000).found());
+        for (String bad : List.of("dup_vis", "dup_null_vis", "dup_page", "dup_nested_item",
+                "in_dup_cat", "in_dup_parent", "in_zh_dup_cat", "dup_zh_entry", "too_deep")) {
+            assertTrue(pack.opened.contains(ents + bad + ".json"), "Expected file to be opened: " + bad);
+            assertFalse(port.read("dup", bad, 0, 1000).found(), bad);
+        }
+    }
+
+    @Test
+    void markdownFrontmatterGatesCoverGuideMeRootSiblingsAndLooseYaml() {
+        Pack pack = new Pack("gme");
+        // Root English gated -> _zh_cn and zh_cn blocked (and nested subdir).
+        pack.add("guidebook/cable.md", "---\nsecret: true\n---\n# Cable\nSecret.");
+        pack.add("guidebook/_zh_cn/cable.md", "# 线缆\n公开文本。");
+        pack.add("guidebook/pipe.md", "---\nhidden: true\n---\n# Pipe\nSecret.");
+        pack.add("guidebook/zh_cn/pipe.md", "# 管道\n公开文本。");
+        pack.add("guidebook/sub/node.md", "---\nlocked: true\n---\n# Node\nSecret.");
+        pack.add("guidebook/_zh_cn/sub/node.md", "# 节点\n公开文本。");
+        // Reverse: localized gated -> root English blocked.
+        pack.add("guidebook/cell.md", "# Cell\nPublic text.");
+        pack.add("guidebook/_zh_cn/cell.md", "---\nsecret: true\n---\n# 电池\n隐藏。");
+        pack.add("guidebook/sub/relay.md", "# Relay\nPublic text.");
+        pack.add("guidebook/zh_cn/sub/relay.md", "---\nadvancement: gme:boss\n---\n# 中继\n隐藏。");
+        // Loose YAML frontmatter variants.
+        pack.add("guide/trail.md", "---   \nsecret: true\n---\n# Trail\nNope.");
+        pack.add("guide/quoted.md", "---\nsecret: \"true\"\n---\n# Quoted\nNope.");
+        pack.add("guide/single_quoted.md", "---\nhidden: 'true'\n---\n# Single\nNope.");
+        pack.add("guide/indented.md", "---\nmeta:\n  secret: true\n---\n# Indented\nNope.");
+        pack.add("guide/adv.md", "---\n  advancement: gme:boss\n---\n# Adv\nNope.");
+        // Non-gated frontmatter (blank/empty-quoted advancement, false secret, trailing space on fence).
+        pack.add("guide/open.md", "--- \nsecret: false\nadvancement: \"\"\n---\n# Open\nAllowed body.");
+        pack.add("guide/open_blank_adv.md", "---\nadvancement:   \ntitle: Fine\n--- \n# Open Two\nAllowed body.");
+
+        try (var resources = manager(pack)) {
+            load(resources);
+        }
+        var port = LocalGuideIndex.port();
+        for (String blocked : List.of(
+                "guidebook/cable", "guidebook/_zh_cn/cable",
+                "guidebook/pipe", "guidebook/zh_cn/pipe",
+                "guidebook/sub/node", "guidebook/_zh_cn/sub/node",
+                "guidebook/cell", "guidebook/_zh_cn/cell",
+                "guidebook/sub/relay", "guidebook/zh_cn/sub/relay",
+                "guide/trail", "guide/quoted", "guide/single_quoted", "guide/indented", "guide/adv")) {
+            assertFalse(port.read("gme", blocked, 0, 1000).found(), blocked);
+        }
+        assertTrue(port.read("gme", "guide/open", 0, 1000).found());
+        assertTrue(port.read("gme", "guide/open_blank_adv", 0, 1000).found());
+    }
+
     private void load(ResourceManager resources) {
         listener.reload(READY, resources, null, null, Runnable::run, Runnable::run).join();
     }

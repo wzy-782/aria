@@ -171,7 +171,7 @@ public final class ExternalDocumentSanitizer {
 
         SanitizedText cleanSource = sanitizeUntrustedText(raw.sourceName());
         SanitizedText cleanTitle = sanitizeUntrustedText(raw.title());
-        SanitizedText cleanExcerpt = sanitizeUntrustedText(raw.excerpt());
+        SanitizedText cleanExcerpt = sanitizeUntrustedText(raw.excerpt(), true);
         String cleanUrl = InstalledModMetadata.sanitizePublicHttpUrl(raw.sourceUrl());
         boolean urlRejected = !raw.sourceUrl().isBlank() && cleanUrl.isEmpty();
         if (urlRejected) {
@@ -260,6 +260,10 @@ public final class ExternalDocumentSanitizer {
      * spoofing, and secrets from untrusted external text while preserving benign gameplay guidance.
      */
     public static SanitizedText sanitizeUntrustedText(String rawText) {
+        return sanitizeUntrustedText(rawText, false);
+    }
+
+    private static SanitizedText sanitizeUntrustedText(String rawText, boolean preserveNewlines) {
         if (rawText == null || rawText.isBlank()) {
             return new SanitizedText("", false);
         }
@@ -309,7 +313,7 @@ public final class ExternalDocumentSanitizer {
             }
         }
 
-        String normalized = normalizeWhitespace(text);
+        String normalized = normalizeWhitespace(text, preserveNewlines);
         // Collapse repeated redaction markers for readability
         normalized = normalized.replaceAll(
                 "(?:" + Pattern.quote(REDACTED_DIRECTIVE) + "\\s*){2,}", REDACTED_DIRECTIVE + " ").trim();
@@ -861,19 +865,33 @@ public final class ExternalDocumentSanitizer {
         return colon >= 0 ? itemId.substring(colon + 1) : itemId;
     }
 
-    private static String normalizeWhitespace(String raw) {
+    private static String normalizeWhitespace(String raw, boolean preserveNewlines) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder(raw.length());
         boolean prevSpace = false;
+        int newlineRun = 0;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if (c == '\u00A7' && i + 1 < raw.length()) {
+            if (c == '\u00A7' && i + 1 < raw.length()
+                    && (!preserveNewlines || (raw.charAt(i + 1) != '\n' && raw.charAt(i + 1) != '\r'))) {
                 i++;
                 continue;
             }
-            if (Character.isISOControl(c) || Character.isWhitespace(c)) {
+            if (preserveNewlines && (c == '\n' || c == '\r')) {
+                if (c == '\r' && i + 1 < raw.length() && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                if (prevSpace && !sb.isEmpty() && sb.charAt(sb.length() - 1) == ' ') {
+                    sb.setLength(sb.length() - 1);
+                }
+                if (!sb.isEmpty() && newlineRun < 2) {
+                    sb.append('\n');
+                    newlineRun++;
+                }
+                prevSpace = true;
+            } else if (Character.isISOControl(c) || Character.isWhitespace(c)) {
                 if (!prevSpace && !sb.isEmpty()) {
                     sb.append(' ');
                     prevSpace = true;
@@ -881,6 +899,7 @@ public final class ExternalDocumentSanitizer {
             } else {
                 sb.append(c);
                 prevSpace = false;
+                newlineRun = 0;
             }
         }
         return sb.toString().trim();

@@ -681,6 +681,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         Set<String> seenUrls = new LinkedHashSet<>();
         int cap = request.maxDocuments();
 
+        ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
         for (CachedPage page : cachedPages) {
             if (out.size() >= cap) {
                 break;
@@ -698,9 +699,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                             page.extractedText(),
                             page.title(),
                             request.sanitizedQuery(),
-                            request.lookupDescriptorOrNull(),
+                            descriptor,
                             ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
-            if (excerpt.isBlank() || !PassageSelector.hasSubstantiveBody(page.title(), excerpt)) {
+            boolean landing = PassageSelector.isLandingOrIndexUrl(page.canonicalUrl(), page.title(), descriptor);
+            if (excerpt.isBlank() || !PassageSelector.isDocumentRelevant(
+                    page.title(), excerpt, request.sanitizedQuery(), descriptor, landing)) {
                 continue;
             }
             boolean mismatch = isExplicitVersionMismatch(

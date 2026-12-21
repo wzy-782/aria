@@ -308,7 +308,7 @@ public final class PassageSelector {
                 }
             }
         }
-        String lowerBaseTitlePrefix = baseTitle.isEmpty() ? "" : (baseTitle.toLowerCase(Locale.ROOT) + ":");
+        String baseTitlePrefix = baseTitle.isEmpty() ? "" : (baseTitle + ":");
 
         int alnumChars = 0;
         int cjkChars = 0;
@@ -318,9 +318,9 @@ public final class PassageSelector {
             if (line.isEmpty() || parseHeadingLine(line) != null) {
                 continue;
             }
-            if (!lowerBaseTitlePrefix.isEmpty()
-                    && line.toLowerCase(Locale.ROOT).startsWith(lowerBaseTitlePrefix)) {
-                line = line.substring(lowerBaseTitlePrefix.length()).trim();
+            if (!baseTitlePrefix.isEmpty()
+                    && line.regionMatches(true, 0, baseTitlePrefix, 0, baseTitlePrefix.length())) {
+                line = line.substring(baseTitlePrefix.length()).trim();
                 if (line.isEmpty()) {
                     continue;
                 }
