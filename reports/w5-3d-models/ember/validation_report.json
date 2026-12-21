@@ -3,24 +3,24 @@
   "errors": [],
   "warnings": [],
   "stats": {
-    "total_elements": 396,
-    "solid_cuboids": 394,
+    "total_elements": 356,
+    "solid_cuboids": 354,
     "overlay_planes": 2,
     "bones": 46,
-    "total_quads": 2366,
-    "total_triangles": 4732,
-    "visible_rest_quads": 2234,
-    "visible_rest_triangles": 4468,
+    "total_quads": 2126,
+    "total_triangles": 4252,
+    "visible_rest_quads": 1994,
+    "visible_rest_triangles": 3988,
     "texture_size": [
       512,
       512
     ],
-    "texture_sha256": "30061da251bf6987f4d4001b6f5719b188b227c603685afb4319bc48dfc8d27a",
-    "texture_bytes": 24458,
-    "runtime_json_bytes": 112616,
-    "bbmodel_bytes": 294404,
-    "used_uv_texels": 88326,
-    "uv_utilization_pct": 33.69,
+    "texture_sha256": "1078ad2ee382ad196eb61418149d5922c00bbffd181de97666e7a2297b680412",
+    "texture_bytes": 23321,
+    "runtime_json_bytes": 100512,
+    "bbmodel_bytes": 266470,
+    "used_uv_texels": 87307,
+    "uv_utilization_pct": 33.3,
     "uv_overlaps": 0,
     "median_px_per_block": 64.0,
     "face_resolution_px": [
@@ -34,14 +34,14 @@
     "detached_components": 0,
     "expressions": 11,
     "bounds_min_u": [
-      -5.906,
+      -5.33,
       0.0,
-      -3.871
+      -3.891
     ],
     "bounds_max_u": [
-      6.078,
+      5.99,
       31.276,
-      5.101
+      4.357
     ],
     "height_blocks_scaled": 1.833
   },
@@ -50,38 +50,18 @@
   "detached": [],
   "pose_clips": {
     "rest": {},
-    "hero_ref": {
-      "r_thigh_vs_pouch": 0.272
-    },
-    "idle": {
-      "r_thigh_vs_pouch": 0.13
-    },
-    "walk": {
-      "r_thigh_vs_pouch": 0.097
-    },
-    "run": {
-      "r_thigh_vs_pouch": 0.111
-    },
-    "jump": {
-      "r_thigh_vs_pouch": 0.075
-    },
-    "swim": {
-      "r_thigh_vs_pouch": 0.252
-    },
-    "sneak": {
-      "r_thigh_vs_pouch": 0.107
-    },
-    "sit": {
-      "r_thigh_vs_pouch": 0.199
-    },
+    "hero_ref": {},
+    "idle": {},
+    "walk": {},
+    "run": {},
+    "jump": {},
+    "swim": {},
+    "sneak": {},
+    "sit": {},
     "head_track": {},
     "look_player": {},
-    "hold_item": {
-      "r_thigh_vs_pouch": 0.331
-    },
-    "combat": {
-      "r_thigh_vs_pouch": 0.128
-    },
+    "hold_item": {},
+    "combat": {},
     "read_book": {},
     "blink": {},
     "wave": {}
@@ -89,11 +69,11 @@
   "pack_stats": {
     "tex_size": 512,
     "pad": 1,
-    "islands": 2385,
-    "used_texels": 88326,
-    "padded_texels": 149660,
-    "used_pct": 33.69,
-    "padded_pct": 57.09,
-    "max_y": 300
+    "islands": 2145,
+    "used_texels": 87307,
+    "padded_texels": 145099,
+    "used_pct": 33.3,
+    "padded_pct": 55.35,
+    "max_y": 292
   }
 }

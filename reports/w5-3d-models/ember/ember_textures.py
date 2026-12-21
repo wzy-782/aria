@@ -22,30 +22,30 @@ def _ramp(*hexes: str) -> list[tuple[int, int, int]]:
 # De-lit, harmonious material ramps (index 0 = deepest, last = brightest).
 # Never uses pure #000000 or pure #FFFFFF.
 RAMPS: dict[str, list[tuple[int, int, int]]] = {
-    "skin":          _ramp("#CE855C", "#E49F75", "#F3B98E", "#FBCBA6", "#FDD6B6"),
+    "skin":          _ramp("#BF6440", "#DF885E", "#F7AE7F", "#FFC596", "#FFD3AD"),
     "skin_neck":     _ramp("#B26B46", "#C87E55", "#DC9469", "#EBA87D"),
     "skin_ear":      _ramp("#BA714B", "#D38960", "#E8A479", "#F5BE94"),
-    "brow":          _ramp("#3E1B10", "#592818", "#6F3420"),
-    "hair":          _ramp("#521E13", "#702919", "#91381F", "#AE4926", "#C75F32"),
-    "hair_inner":    _ramp("#33120C", "#461910", "#5B2115", "#6E2919"),
-    "hair_hi":       _ramp("#632416", "#86331D", "#A84524", "#C45B2F", "#D9723F"),
-    "brass":         _ramp("#7D4919", "#B47126", "#DDA03F", "#F2C261", "#FAE096"),
+    "brow":          _ramp("#37150E", "#522116", "#69281A"),
+    "hair":          _ramp("#481819", "#67221B", "#892C1D", "#A83B22", "#C6542E", "#E9713D", "#FA9353"),
+    "hair_inner":    _ramp("#301113", "#471617", "#611E17", "#822A1B", "#A83F20"),
+    "hair_hi":       _ramp("#54181A", "#722218", "#932E1D", "#B44628", "#CE552C", "#EB763F", "#FEA05D"),
+    "brass":         _ramp("#743710", "#B3641D", "#E39B32", "#FFCA60", "#FFEA9D"),
     "gold_star":     _ramp("#9E631F", "#CF8F32", "#EEBE56", "#F9DB82", "#FDF0B8"),
     "brass_dark":    _ramp("#472910", "#633A16", "#804D1E", "#9C6127"),
-    "lens":          _ramp("#224F54", "#367F83", "#56B4AE", "#8AD8CE", "#C8F2EA"),
+    "lens":          _ramp("#153C40", "#23726F", "#47B5AC", "#8FE3CB", "#BAEEDD"),
     "goggle_strap":  _ramp("#1E191C", "#2C2529", "#3B3237", "#4D4248"),
     "scarf":         _ramp("#9E480A", "#C96710", "#E88A1A", "#F6AC32", "#FCC454"),
-    "shirt":         _ramp("#625839", "#7E724A", "#9A8D5E", "#B3A472", "#C6B784"),
+    "shirt":         _ramp("#544D2F", "#766F45", "#9A905F", "#B7AC77", "#CDC48D"),
     "shirt_cuff":    _ramp("#706542", "#8D8055", "#A99B6A", "#C0B17E", "#D1C392"),
     "shirt_dark":    _ramp("#2E2A1C", "#3D3725", "#4D462F"),
-    "overall":       _ramp("#292328", "#362F35", "#453C43", "#554A52", "#655860"),
+    "overall":       _ramp("#211D26", "#312931", "#463C47", "#60515B", "#766470"),
     "overall_cuff":  _ramp("#2E282D", "#3D353B", "#4D434A", "#5F535B", "#6F6169"),
     "overall_patch": _ramp("#564648", "#685658", "#7A6668", "#8C7677"),
-    "leather":       _ramp("#3A1F16", "#572F21", "#75402D", "#90533A", "#A8684B"),
+    "leather":       _ramp("#321915", "#50231B", "#7B3921", "#A35430", "#CB8050"),
     "leather_hi":    _ramp("#4A281C", "#6A3A28", "#884E36", "#A36246", "#BA7758"),
     "leather_dark":  _ramp("#24130E", "#341B14", "#47261B", "#5A3123"),
     "glove":         _ramp("#2F1D19", "#462B25", "#5D3931", "#74493E", "#8A5A4D"),
-    "boot":          _ramp("#311E1A", "#492C26", "#623C33", "#7B4E41", "#936152"),
+    "boot":          _ramp("#28161A", "#422123", "#60312A", "#82442F", "#B36543"),
     "boot_sole":     _ramp("#231917", "#322422", "#42302D", "#543E3A"),
     "book_cover":    _ramp("#341D13", "#4F2C1D", "#6B3D28", "#854F35"),
     "book_pages":    _ramp("#C7B79B", "#DDD0B6", "#EDE3CE", "#F5EEDF"),
@@ -111,31 +111,26 @@ def _paint_hair(w: int, h: int, mat: str, fn: str, tag: str, bias: float, seed: 
     ramp = RAMPS[mat]
     out = np.empty((h, w, 4), dtype=np.uint8)
     out[:, :, 3] = 255
-    # Non-directional face separation (keeps 3D hair crisp in flat MC lighting without baking a side shadow)
-    face_off = 0.14 if fn == "up" else (-0.18 if fn == "down" else 0.0)
-    base_t = 0.52 + bias * 1.35 + face_off
-    if tag == "hair_root":
-        v_top, v_bot = -0.22, 0.06
-    elif tag == "hair_tip":
-        v_top, v_bot = 0.02, 0.14
-    else:
-        v_top, v_bot = -0.06, 0.08
-    sw = 2 if w >= 4 else 1
-    sh = 4 if h >= 8 else max(2, h // 2)
+    # Across a cut lock: deep root, a broad highlight across the bend, then
+    # a darker return. Keep value changes aligned with the length of the lock.
+    face_off = {"up": 0.13, "down": -0.19, "east": 0.02, "west": 0.02}.get(fn, 0.0)
+    base = 0.51 + bias + face_off
     for y in range(h):
-        vf = (y + 0.5) / max(1, h)
-        cy = y // sh
+        v = (y + 0.5) / h
         for x in range(w):
-            cx = x // sw
-            strand = (_hash2(cx, 0, seed) - 0.5) * 0.28
-            facet = (_hash2(cx, cy, seed + 31) - 0.5) * 0.22
-            t = base_t + strand + facet + (v_top * (1.0 - vf) + v_bot * vf)
-            # Subtle crisp faceted sheen band on mid-upper of outer locks
-            if mat != "hair_inner" and fn in ("north", "south", "east", "west") and h >= 5:
-                if (tag == "hair_mid" and 0.22 <= vf <= 0.42) or (tag == "hair_root" and 0.58 <= vf <= 0.78):
-                    t += 0.12
-            if w >= 4 and (x == 0 or x == w - 1) and fn != "up":
-                t -= 0.08
+            u = (x + 0.5) / w
+            strand = (_hash2(x // 2, 0, seed) - 0.5) * 0.14
+            t = base + strand + (_hash2(x // 3, y // 4, seed + 31) - 0.5) * 0.09
+            if tag == "hair_root":
+                t -= (1.0 - v) * 0.22
+            if tag == "hair_tip":
+                t -= v * 0.11
+            if w >= 4 and x in (0, w - 1):
+                t -= 0.07
+            if tag and mat != "hair_inner" and fn not in ("up", "down") and h >= 4:
+                crest = 0.73 if tag == "hair_root" else 0.26
+                if abs(v - crest + 0.18 * (u - 0.5)) < 0.15:
+                    t += 0.17 if 0.20 < u < 0.80 else 0.07
             out[y, x, :3] = _pick(ramp, t)
     return out
 
@@ -144,7 +139,7 @@ def _paint_goggle_lens(w: int, h: int) -> np.ndarray:
     """Iconic 4x3 stepped diagonal faceted cyan-teal glass lens matching ember_head.png."""
     r = RAMPS["lens"]  # 0=deep, 1=teal, 2=aqua, 3=mint, 4=bright
     grid = [
-        [0, 1, 2, 1],
+        [0, 1, 1, 2],
         [1, 2, 3, 2],
         [1, 3, 2, 1],
     ]
@@ -155,9 +150,6 @@ def _paint_goggle_lens(w: int, h: int) -> np.ndarray:
         for x in range(w):
             gx = min(3, (x * 4) // w)
             ci = grid[gy][gx]
-            # Crisp diagonal bright mint-white glint block
-            if (gx == 2 and gy == 1 and y >= h // 3 and x < (3 * w) // 4 - 1) or (gx == 1 and gy == 2 and y < h - 2):
-                ci = 3
             if (x in (w // 2 + 1, w // 2 + 2) and y in (h // 3 + 1, h // 3 + 2)):
                 ci = 4
             if y == 0 or x == 0 or x == w - 1:
@@ -175,24 +167,24 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
     Eyes & mouth live on separate UV-switched cutout planes (face_eyes, face_mouth).
     """
     out = np.empty((h, w, 4), dtype=np.uint8)
-    base = _hex("#FBC9A2")
-    hi = _hex("#FDD4B3")
-    mid = _hex("#F4BA8F")
-    soft = _hex("#E9A679")
-    shade = _hex("#D99063")
+    base = _hex("#FFC294")
+    hi = _hex("#FFD0A3")
+    mid = _hex("#F4AE7E")
+    soft = _hex("#E99766")
+    shade = _hex("#CF7045")
     # Soft, seamless warm-peach skin (no boxy rectangular blush patch, matching ember_head.png!)
     out[:, :] = (*hi, 255)
     _fill_rgba(out, 0, 0, 3, h, base)
     _fill_rgba(out, w - 3, 0, w, h, base)
 
-    # Soft symmetric hairline/under-goggle occlusion (top of forehead, y=27.5..28.9 -> v=0..12)
+    # Short stepped shadow under the goggles and off-centre fringe.
     _fill_rgba(out, 0, 0, w, 8, shade)
-    _fill_rgba(out, 0, 8, w, 11, soft)
-    _fill_rgba(out, 0, 11, w, 13, mid)
-    # Subtle soft shadow directly beneath the center bang & temple bangs
-    _fill_rgba(out, 0, 13, 5, 19, soft)
-    _fill_rgba(out, w - 5, 13, w, 19, soft)
-    _fill_rgba(out, 21, 13, 27, 17, base)
+    _fill_rgba(out, 0, 8, w, 10, soft)
+    _fill_rgba(out, 0, 10, w, 12, mid)
+    _fill_rgba(out, 0, 12, w, 14, base)
+    _fill_rgba(out, 0, 12, 5, 19, soft)
+    _fill_rgba(out, w - 5, 12, w, 19, soft)
+    _fill_rgba(out, 21, 14, 31, 17, base)
 
     # Gentle outer temple/jaw & chin contour (symmetric, no baked directional shadow)
     _fill_rgba(out, 0, 0, 1, h, mid)
@@ -200,38 +192,23 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
     _fill_rgba(out, 0, h - 2, w, h, base)
     _fill_rgba(out, 0, h - 1, w, h, mid)
 
-    # Very subtle eyelid-socket warmth (around y=25.9..26.2 -> v=22..24)
-    _fill_rgba(out, 4, 22, 18, 25, base)
-    _fill_rgba(out, w - 18, 22, w - 4, 25, base)
+    # Temple warmth and softly stepped cheeks. Leave the bridge clear.
+    for half in (out, out[:, ::-1]):
+        _fill_rgba(half, 1, 14, 6, 24, mid)
+        _fill_rgba(half, 6, 17, 18, 23, base)
+        _fill_rgba(half, 1, 24, 3, 35, mid)
+        _fill_rgba(half, 1, 35, 13, 42, base)
+        _fill_rgba(half, 2, 36, 16, 40, _hex("#FFBC90"))
+        _fill_rgba(half, 3, 37, 12, 41, _hex("#FFB488"))
+        _fill_rgba(half, 1, 42, 6, 46, base)
+        _fill_rgba(half, 1, 45, 3, 47, mid)
 
-    # Whisper-soft rounded natural cheek warmth (barely 1 step warmer than skin, zero hard rectangle!)
-    cheek_soft = _hex("#FBC8A1")
-    _fill_rgba(out, 5, 37, 14, 41, cheek_soft)
-    _fill_rgba(out, 6, 36, 13, 42, cheek_soft)
-    _fill_rgba(out, w - 14, 37, w - 5, 41, cheek_soft)
-    _fill_rgba(out, w - 13, 36, w - 6, 42, cheek_soft)
-
-    # Signature crisp warm-tan voxel freckles (y=23.6..24.3 -> v=37..43, ember_head.png!)
-    f_dk = _hex("#D28052")
-    f_md = _hex("#DF9062")
-    f_lt = _hex("#EAA074")
+    f_dk, f_md, f_lt = _ramp("#D26F3F", "#DE7E4E", "#EC9162")
     freckles = [
-        # Right cheek (viewer's left)
-        (4, 38, 2, 2, f_md),
-        (8, 37, 2, 2, f_dk),
-        (12, 38, 2, 2, f_md),
-        (6, 41, 2, 1, f_lt),
-        (10, 40, 2, 2, f_md),
-        (14, 41, 1, 1, f_lt),
-        (3, 41, 1, 1, f_lt),
-        # Left cheek (viewer's right, gently asymmetric)
-        (34, 38, 2, 2, f_md),
-        (38, 37, 2, 2, f_dk),
-        (42, 38, 2, 2, f_md),
-        (36, 40, 2, 2, f_lt),
-        (40, 41, 2, 1, f_md),
-        (44, 40, 1, 1, f_lt),
-        (33, 41, 1, 1, f_lt),
+        (5, 37, 2, 2, f_md), (8, 36, 2, 2, f_dk), (12, 37, 2, 2, f_md),
+        (7, 40, 1, 1, f_lt), (10, 39, 2, 2, f_md), (9, 41, 1, 1, f_lt),
+        (34, 37, 2, 2, f_md), (37, 36, 2, 2, f_md), (41, 37, 2, 2, f_dk),
+        (38, 39, 2, 2, f_md), (40, 41, 1, 1, f_lt), (43, 39, 1, 1, f_lt),
     ]
     for fx, fy, fw, fh, col in freckles:
         _fill_rgba(out, fx, fy, fx + fw, fy + fh, col)
@@ -245,7 +222,7 @@ def _draw_single_eye(
     top_y: int,
     bot_y: int,
     lash_h: int = 3,
-    iris_w: int = 9,
+    iris_w: int = 8,
     iris_shift_x: int = 0,
     iris_shift_y: int = 0,
     outer_droop: int = 0,
@@ -262,14 +239,14 @@ def _draw_single_eye(
     ew = 18
     lash = _hex("#190D09")
     lash_soft = _hex("#361B12")
-    sclera = _hex("#F8EFE6")
-    sclera_sh = _hex("#E2CEC0")
-    iris_top = _hex("#271009")
+    sclera = _hex("#FFFAF2")
+    sclera_sh = _hex("#E9D5CA")
+    iris_top = _hex("#381711")
     iris_pupil = _hex("#1B0A06")
-    iris_mid = _hex("#6B2611")
-    iris_warm = _hex("#AD471C")
-    iris_glow = _hex("#C95E28")
-    iris_rim = _hex("#43170B")
+    iris_mid = _hex("#82351B")
+    iris_warm = _hex("#AF4820")
+    iris_glow = _hex("#D16A2E")
+    iris_rim = _hex("#632414")
     lid_skin = _hex("#F1B286")
     lid_crease = _hex("#D88E62")
 
@@ -314,46 +291,30 @@ def _draw_single_eye(
         yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
         # Subtle curved lift at bottom center for warm smiles
         yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
-        # Tiny outer wing at lx=0
-        if lx == 0:
-            for y in range(yt, min(yt + lash_h, yb)):
+        # Short, tapered outer corner. The rest of the sclera remains visible
+        # beneath it even when the cheek lifts for a smile.
+        if lx < 2:
+            for y in range(yt, min(yt + lash_h + (2 if lx == 0 else 3), yb)):
                 px(lx, y, lash)
-            continue
-        # Outer vertical lash wrap (lx=1..2, tapers cleanly with no stray white notch below!)
-        if lx in (1, 2):
-            wrap_end = min(yb - 1, yt + lash_h + (5 if lx == 1 else 6))
-            for y in range(yt, wrap_end):
-                px(lx, y, lash)
-            if lx == 2:
-                for y in range(wrap_end, yb):
-                    px(lx, y, sclera_sh if y == wrap_end else sclera)
-            continue
-        if lx == ew - 1:
-            # Soft crisp inner lash corner
-            for y in range(yt + 1, min(yt + lash_h, yb)):
-                px(lx, y, lash_soft)
             continue
 
         # Upper lash
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        for y in range(yt, min(yt + lh, yb)):
-            px(lx, y, lash)
+        for y in range(yt, min(yt + lash_h, yb)):
+            px(lx, y, lash_soft if lx == ew - 1 else lash)
 
         # Eye interior: sclera + upper shadow
-        open_top = yt + lh
+        open_top = yt + lash_h
         for y in range(open_top, yb):
             px(lx, y, sclera_sh if (y - open_top) < 2 else sclera)
 
-    # Iris (centered slightly toward outer-mid so both sclera sides stay crisp & grounded)
-    # In local coords (0=outer, 17=inner): default [5, 5+iris_w) -> 2px outer sclera, 4px inner sclera
+    # Three columns of sclera outside the iris and five inside, before gaze shifts.
     ix0 = 5 + (iris_shift_x if is_right_char else -iris_shift_x)
     ix1 = ix0 + iris_w
     for lx in range(max(3, ix0), min(ew - 1, ix1)):
         frac = lx / (ew - 1.0)
         yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
         yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        open_top = yt + lh
+        open_top = yt + lash_h
         open_h = max(1, yb - open_top)
         for y in range(open_top, yb):
             vf = (y - open_top - iris_shift_y) / max(1.0, float(open_h))
@@ -369,18 +330,18 @@ def _draw_single_eye(
                 col = iris_rim if is_edge else (iris_glow if (is_center and vf > 0.72) else iris_warm)
             px(lx, y, col)
 
-    # Subtle 1x1 or 2x1 warm catchlight only on bright/surprised expressions (never oversized anime!)
+    # A single warm reflection, not an enlarged white pupil highlight.
     if glint:
         gx = ix0 + (iris_w - 3 if is_right_char else 2)
         gy = top_y + lash_h + 1
         if gy < bot_y - 2:
-            px(gx, gy, _hex("#FAF1E6"))
+            px(gx, gy, _hex("#F5BC84"))
 
 
 def _paint_eyes_sprite(name: str) -> np.ndarray:
     w, h = EYE_SPRITE_PX
     buf = np.zeros((h, w, 4), dtype=np.uint8)
-    rx0, lx0 = 2, 36  # 18px each, 16px nose-bridge gap
+    rx0, lx0 = 3, 35  # 18px each, 14px bridge gap
     if name == "eyes_closed":
         _draw_single_eye(buf, rx0, True, 3, 16, closed="gentle")
         _draw_single_eye(buf, lx0, False, 3, 16, closed="gentle")
@@ -388,14 +349,14 @@ def _paint_eyes_sprite(name: str) -> np.ndarray:
         _draw_single_eye(buf, rx0, True, 9, 16, lash_h=3, lid_skin_top=5)
         _draw_single_eye(buf, lx0, False, 9, 16, lash_h=3, lid_skin_top=5)
     elif name == "neutral":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=3)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=3)
+        _draw_single_eye(buf, rx0, True, 2, 16)
+        _draw_single_eye(buf, lx0, False, 2, 16, inner_droop=1)
     elif name == "gentle_smile":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=3, lower_lift=1)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=3, lower_lift=1)
+        _draw_single_eye(buf, rx0, True, 2, 16, glint=True)
+        _draw_single_eye(buf, lx0, False, 1, 16, inner_droop=1, glint=True)
     elif name == "happy":
-        _draw_single_eye(buf, rx0, True, 2, 16, lash_h=4, lower_lift=2, glint=True)
-        _draw_single_eye(buf, lx0, False, 2, 16, lash_h=4, lower_lift=2, glint=True)
+        _draw_single_eye(buf, rx0, True, 2, 17, lower_lift=1, glint=True)
+        _draw_single_eye(buf, lx0, False, 1, 17, lower_lift=1, inner_droop=1, glint=True)
     elif name == "curious":
         _draw_single_eye(buf, rx0, True, 2, 16, lash_h=3, iris_shift_x=1, glint=True)
         _draw_single_eye(buf, lx0, False, 4, 16, lash_h=3, iris_shift_x=1, lid_skin_top=1)
@@ -425,24 +386,24 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
     buf = np.zeros((h, w, 4), dtype=np.uint8)
     pal = {
         "D": _hex("#23100B"),  # crisp dark outline
-        "M": _hex("#522419"),  # warm dark-brown closed-lip line
-        "S": _hex("#7B3C2B"),  # softer lip corner / shade
+        "M": _hex("#4A1813"),  # warm dark-brown closed-lip line
+        "S": _hex("#813426"),  # softer lip corner / shade
         "T": _hex("#F8F0E7"),  # clean warm-white teeth
         "G": _hex("#DFCEC0"),  # subtle tooth shadow line
         "R": _hex("#943E2E"),  # warm inner mouth
-        "L": _hex("#E6A078"),  # subtle lower-lip warmth
+        "L": _hex("#E68F67"),  # subtle lower-lip warmth
     }
     patterns: dict[str, list[str]] = {
         "happy": [
             "............................",
             "............................",
-            ".....DD..............DD.....",
-            ".....DDDDDDDDDDDDDDDDDD.....",
-            "......DTTTTTTTTTTTTTTD......",
-            ".......DTTTTTTTTTTTTD.......",
+            "............................",
+            ".....SDD.............S......",
+            "......DDDDDDDDDDDDDDDD......",
+            ".......DTTTTTTTTTTTDD.......",
             "........DGGGGGGGGGGD........",
-            ".........DTTTTTTTTD.........",
-            "..........DDDDDDDD..........",
+            ".........MTTTTTTTTM.........",
+            "..........SMMMMMMS..........",
             "............LLLL............",
             "............................",
             "............................",
@@ -451,11 +412,11 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
             "............................",
             "............................",
             "............................",
-            "............................",
-            ".......S............S.......",
-            "........MM........MM........",
-            "..........MMMMMMMM..........",
-            "...........LLLLLL...........",
+            "....................MS......",
+            "......S...........SMM.......",
+            ".......MMMSSSSSSSMMM........",
+            ".........MMMMMMMMM..........",
+            "...........LLLLL............",
             "............................",
             "............................",
             "............................",
@@ -466,9 +427,9 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
             "............................",
             "............................",
             "............................",
-            "............................",
-            "........S..........S........",
-            ".........MMMMMMMMMM.........",
+            "...................S........",
+            "........SSSSSSSSSMM.........",
+            ".........MMMMMMMM...........",
             "............LLLL............",
             "............................",
             "............................",
@@ -575,6 +536,7 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
         ],
     }
     rows = patterns[name]
+    assert len(rows) == h and all(len(row) == w for row in rows)
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
             if ch in pal:
@@ -630,11 +592,12 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         elif tag == "fingers":
             # Subtle vertical finger-separation creases
             for x in range(2, w - 1, 2):
-                _fill_rgba(out, x, max(1, h // 3), x + 1, h, r[1])
+                _fill_rgba(out, x, max(1, h // 3), x + 1, h, r[2])
             _fill_rgba(out, 0, 0, w, 1, r[2])
         else:
             if h >= 6:
-                _fill_rgba(out, 0, 0, w, 1, r[2])
+                if not c.name.endswith("_fore"):
+                    _fill_rgba(out, 0, 0, w, 1, r[2])
                 _fill_rgba(out, 0, h - 1, w, h, r[2])
             if w >= 5:
                 _fill_rgba(out, 0, 0, 1, h, r[2])
@@ -661,9 +624,25 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         r = RAMPS[mat]
         fo = 0.16 if fn == "up" else (-0.18 if fn == "down" else 0.0)
         out = _paint_blocky_clusters(w, h, r, seed, 3, 2, 0.58 + bias * 1.4 + fo, 0.36, edge_hi=0.18, edge_lo=0.16)
+        if fn == "north" and mat == "gold_star":
+            # Alternating facets continue from the central diamond into its rays.
+            if c.name in ("star_core", "star_crest"):
+                out[:h // 2, :w // 2, :3] = r[4]
+                out[:h // 2, w // 2:, :3] = r[1]
+                out[h // 2:, :w // 2, :3] = r[0]
+                out[h // 2:, w // 2:, :3] = r[3]
+            elif c.name == "star_v_mid":
+                out[:, :w // 2, :3], out[:, w // 2:, :3] = r[3], r[1]
+            elif c.name == "star_h_mid":
+                out[:h // 2, :, :3], out[h // 2:, :, :3] = r[4], r[0]
+        if fn == "north" and mat == "brass":
+            if w >= 3:
+                out[0, :max(1, w // 3), :3] = r[-1]
+            elif h >= 3:
+                out[1:3, 0, :3] = r[-1]
         if tag == "brass_slider" and w >= 3 and h >= 3:
-            _fill_rgba(out, 1, 1, w - 1, h - 1, _hex("#6E4016"))
-            out[h // 2, w // 2, :3] = _hex("#F2C261")
+            _fill_rgba(out, 1, 1, w - 1, h - 1, r[2])
+            out[h // 2, w // 2, :3] = r[0]
         return out
 
     if mat == "lens":
@@ -706,7 +685,7 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
             _fill_rgba(out, 0, 0, 1, h, r[1])
             _fill_rgba(out, w - 1, 0, w, h, r[1])
         elif tag in ("bib_pocket", "pocket_stitched"):
-            _add_stitch_border(out, _hex("#52474E"), step=2, inset=0)
+            _add_stitch_border(out, _hex("#76616A"), step=2, inset=0)
             if w >= 6 and h >= 5:
                 _fill_rgba(out, 0, 0, w, 2, _hex("#231D22"))  # crisp clean shadow under flap
         elif tag == "pocket_flap":
@@ -756,6 +735,8 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
             w, h, r, seed, 3, 2, 0.54 + bias * 1.3 + fo, 0.36,
             edge_hi=0.16, edge_lo=0.14,
         )
+        if c.name.endswith(("_toe_cap", "_toe_top")) and fn in ("north", "up"):
+            _fill_rgba(out, 1, 0, w // 2, 1, r[-1])
         if mat == "boot_sole" and fn in ("north", "south", "east", "west") and h >= 3:
             _fill_rgba(out, 0, 0, w, 1, r[-1])  # crisp welt highlight line
             for x in range(0, w, 3):

@@ -15,9 +15,9 @@ MAT_TINTS: dict[str, tuple[float, float, float]] = {
     "skin_neck": (0.86, 0.62, 0.46),
     "skin_ear": (0.92, 0.69, 0.53),
     "brow": (0.37, 0.17, 0.10),
-    "hair": (0.58, 0.23, 0.13),
+    "hair": (0.68, 0.25, 0.13),
     "hair_inner": (0.33, 0.12, 0.08),
-    "hair_hi": (0.68, 0.29, 0.16),
+    "hair_hi": (0.78, 0.31, 0.15),
     "brass": (0.88, 0.65, 0.27),
     "gold_star": (0.95, 0.78, 0.39),
     "brass_dark": (0.52, 0.31, 0.12),
@@ -172,30 +172,30 @@ def _build_head_and_face(mb: ModelBuilder) -> None:
 
     # Small sculpted ears peeking between cheek lock and side-rear hair
     for side, sgn in (("r", 1.0), ("l", -1.0)):
-        cx = sgn * 3.00
-        mb.add_box_c(f"ear_{side}", "head", (cx, 24.62, 0.05), (0.58, 1.58, 1.08),
+        cx = sgn * 3.12
+        mb.add_box_c(f"ear_{side}", "head", (cx, 24.70, -0.25), (0.68, 1.54, 1.15),
                      rot=(0.0, -sgn * 8.0, sgn * 3.0), mat="skin_ear",
                      face_tags={"east" if sgn > 0 else "west": "ear_outer"}, stage="blockout")
-        mb.add_box_c(f"ear_rim_{side}", "head", (sgn * 3.16, 25.18, 0.08), (0.34, 0.36, 0.94),
+        mb.add_box_c(f"ear_rim_{side}", "head", (sgn * 3.28, 25.23, -0.22), (0.44, 0.38, 0.98),
                      rot=(0.0, -sgn * 8.0, sgn * 3.0), mat="skin_ear", shade_bias=0.04, stage="detail")
 
     # 3D expressive eyebrows (2 subtly tapered segments each; tucked into forehead so ~0.13u proud)
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         bn = f"brow_{side}"
-        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.18, 26.30, -2.60), (1.08, 0.34, 0.26),
-                     rot=(0.0, 0.0, sgn * 6.0), mat="brow", no_shadow=True, stage="detail")
-        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 1.98, 26.36, -2.58), (0.68, 0.28, 0.25),
+        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.16, 26.44, -2.60), (1.17, 0.35, 0.26),
+                     rot=(0.0, 0.0, sgn * 7.0), mat="brow", no_shadow=True, stage="detail")
+        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 1.99, 26.48, -2.58), (0.65, 0.26, 0.25),
                      rot=(0.0, 0.0, -sgn * 3.0), mat="brow", no_shadow=True, stage="detail")
 
     # Independent UV-switched cutout expression planes (same 512x512 atlas, 0.06u proud -> zero z-fight)
     mb.add_plane_north(
         "face_eyes", "face_expr",
-        -2.76, 24.30, 2.76, 26.02, -2.66,
+        -2.76, 24.38, 2.76, 26.16, -2.66,
         px=EYE_SPRITE_PX, uv_slot="eyes", tag="eyes:gentle_smile", stage="detail",
     )
     mb.add_plane_north(
         "face_mouth", "face_expr",
-        -1.30, 23.22, 1.30, 24.28, -2.66,
+        -1.25, 23.33, 1.25, 24.29, -2.66,
         px=MOUTH_SPRITE_PX, uv_slot="mouth", tag="mouth:gentle_smile", stage="detail",
     )
 
@@ -204,10 +204,10 @@ def _build_goggles(mb: ModelBuilder) -> None:
     """Chunky beveled brass square goggles with recessed faceted teal lenses & wrapped leather strap."""
     # Two lens cups tilted back onto the forehead & slightly wrapped outward
     for side, sgn in (("r", 1.0), ("l", -1.0)):
-        fo = (sgn * 1.76, 29.36, -2.62)
-        fr = (25.0, -sgn * 7.5, -sgn * 2.5)
-        w, h, d = 2.78, 2.54, 1.22
-        bar = 0.46
+        fo = (sgn * 1.82, 29.46, -2.68)
+        fr = (21.0, -sgn * 7.5, -sgn * 1.5)
+        w, h, d = 2.90, 2.58, 1.24
+        bar = 0.43
         hw, hh, hd = w * 0.5, h * 0.5, d * 0.5
         # Solid blockout cup (used as dark recessed backing in detail mode, full box in blockout? Keep backing!)
         _add_local_box(mb, f"goggle_{side}_back", "goggles", fo, fr,
@@ -249,27 +249,27 @@ def _build_goggles(mb: ModelBuilder) -> None:
                            mat="brass_dark", shade_bias=0.05, stage="detail")
 
     # Clean dark-leather center bridge (matches ember_head.png)
-    mb.add_box_c("goggle_bridge", "goggles", (0.0, 29.34, -2.66), (1.16, 1.08, 0.76),
-                 rot=(25.0, 0.0, 0.0), mat="goggle_strap", stage="blockout")
+    mb.add_box_c("goggle_bridge", "goggles", (0.0, 29.42, -2.76), (1.16, 1.04, 0.86),
+                 rot=(21.0, 0.0, 0.0), mat="goggle_strap", stage="blockout")
 
-    # Side dark oiled-leather strap curving smoothly down & back over the fluffy hair
+    # Follow the downward path from each hinge to the nape. Positive X
+    # rotation lowers the rear (+Z) end of a side strap in Blockbench.
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         mb.add_box_c(f"goggle_strap_{side}_0", "goggles",
-                     (sgn * 3.48, 28.62, -1.62), (0.50, 0.94, 1.98),
-                     rot=(-26.0, -sgn * 14.0, sgn * 8.0), mat="goggle_strap", stage="detail")
+                     (sgn * 3.58, 28.78, -1.50), (0.54, 1.02, 2.28),
+                     rot=(29.5, sgn * 23.0, 0.0), mat="goggle_strap", stage="detail")
         mb.add_box_c(f"goggle_strap_{side}_1", "goggles",
-                     (sgn * 3.78, 27.88, -0.02), (0.48, 0.94, 2.08),
-                     rot=(-19.0, -sgn * 4.0, sgn * 4.0), mat="goggle_strap", stage="detail")
+                     (sgn * 3.96, 27.93, 0.20), (0.50, 1.00, 1.98),
+                     rot=(20.5, sgn * 2.0, 0.0), mat="goggle_strap", stage="detail")
         mb.add_box_c(f"goggle_strap_{side}_2", "goggles",
-                     (sgn * 3.68, 27.36, 1.72), (0.48, 0.92, 2.15),
-                     rot=(-10.0, sgn * 12.0, 0.0), mat="goggle_strap", stage="detail")
+                     (sgn * 3.76, 27.43, 1.99), (0.48, 0.95, 2.16),
+                     rot=(11.0, -sgn * 14.0, 0.0), mat="goggle_strap", stage="detail")
         mb.add_box_c(f"goggle_strap_{side}_3", "goggles",
-                     (sgn * 2.52, 27.18, 3.12), (2.06, 0.90, 0.46),
-                     rot=(0.0, -sgn * 28.0, 0.0), mat="goggle_strap", stage="detail")
-        # Iconic small brass rectangular slider on each side of the strap (ember_head.png!)
+                     (sgn * 2.55, 27.21, 3.28), (2.26, 0.91, 0.46),
+                     rot=(0.0, sgn * 20.0, sgn * 2.0), mat="goggle_strap", stage="detail")
         mb.add_box_c(f"goggle_slider_{side}", "goggles",
-                     (sgn * 3.92, 27.98, -0.28), (0.34, 1.14, 0.92),
-                     rot=(-19.0, -sgn * 4.0, sgn * 4.0), mat="brass",
+                     (sgn * 4.16, 28.03, -0.05), (0.34, 1.12, 0.88),
+                     rot=(20.5, sgn * 2.0, 0.0), mat="brass",
                      face_tags={"east" if sgn > 0 else "west": "brass_slider"}, stage="detail")
 
     # Rear strap band + brass adjuster buckle (flush against rear hair, crisp continuous band)
@@ -281,24 +281,24 @@ def _build_goggles(mb: ModelBuilder) -> None:
 
 def _build_hair(mb: ModelBuilder) -> None:
     """Layered, fluffy, energetic copper-red voxel hair matching Aria-Trio.png B from all 360 degrees."""
-    # --- 1. Inner dark-auburn core / skull cap (prevents any bald peeking between locks) ---
+    # Inner dark-auburn core / skull cap
     mb.add_cube("hair_cap_top", "hair_base", (-3.15, 28.35, -2.35), (3.15, 29.85, 2.85),
                 mat="hair_inner", shade_bias=-0.05, stage="blockout")
     mb.add_cube("hair_cap_dome", "hair_base", (-2.65, 29.55, -1.65), (2.65, 30.48, 2.35),
                 mat="hair", shade_bias=0.04, stage="blockout")
-    mb.add_cube("hair_cap_back", "hair_base", (-3.18, 23.15, 0.65), (3.18, 28.95, 3.22),
+    mb.add_cube("hair_cap_back", "hair_base", (-3.18, 23.44, 0.65), (3.18, 28.95, 3.22),
                 mat="hair_inner", shade_bias=-0.12, stage="blockout")
     mb.add_cube("hair_cap_side_r", "hair_base", (2.55, 25.45, -2.15), (3.42, 28.88, 2.65),
                 mat="hair_inner", shade_bias=-0.08, stage="blockout")
     mb.add_cube("hair_cap_side_l", "hair_base", (-3.42, 25.45, -2.15), (-2.55, 28.88, 2.65),
                 mat="hair_inner", shade_bias=-0.08, stage="blockout")
-    mb.add_cube("hair_cap_nape", "hair_base", (-2.55, 22.75, 1.35), (2.55, 24.45, 3.05),
+    mb.add_cube("hair_cap_nape", "hair_base", (-2.55, 23.36, 2.15), (2.55, 24.45, 3.32),
                 mat="hair_inner", shade_bias=-0.18, stage="blockout")
     # Dark hairline bar tucked high under the goggles (leaves bright open forehead & brows below y=27.8!)
     mb.add_box_c("hair_line_front", "hair_base", (0.0, 28.28, -2.42), (5.95, 0.88, 0.92),
                  rot=(8.0, 0.0, 0.0), mat="hair_inner", shade_bias=-0.10, stage="blockout")
 
-    # --- 2. Sculpted crown ridges & puffs above the goggle strap ---
+    # Sculpted crown ridges above the goggle strap
     crown_slabs = [
         ("crown_r1", (1.65, 30.25, -0.35), (1.75, 0.92, 3.15), (-6.0, 5.0, -14.0), 0.08),
         ("crown_l1", (-1.55, 30.32, -0.30), (1.80, 0.94, 3.10), (-5.0, -6.0, 13.0), 0.09),
@@ -323,230 +323,141 @@ def _build_hair(mb: ModelBuilder) -> None:
     mb.add_box_c("tuft_top_mid", "hair_crown_tuft", (0.18, 30.68, 0.95), (1.28, 0.56, 1.85),
                  rot=(-18.0, 8.0, -5.0), mat="hair_hi", shade_bias=0.08, stage="detail")
 
-    # --- 3. Iconic 3-part swept bangs (open forehead triangles so both brows stay bright & readable!) ---
+    # Off-centre part. The point falls between the eyes; the two sweeps turn back
+    # around the temples at different heights, rather than extending in front of the ears.
     mb.add_lock_chain(
-        "bang_c_main", "hair_bang_c", (-0.16, 28.38, -2.72),
+        "bang_c_main", "hair_bang_c", (-0.46, 28.53, -2.78),
         [
-            (1.04, 1.12, 0.72, (9.0, 0.0, 5.0), 0.05),
-            (0.84, 1.00, 0.62, (5.0, 4.0, 16.0), 0.10),
-            (0.50, 0.76, 0.48, (-4.0, 6.0, 26.0), 0.14),
+            (0.99, 1.13, 0.77, (7.0, 0.0, 6.0), -0.04),
+            (0.77, 1.23, 0.65, (3.0, 3.0, 17.0), 0.00),
+            (0.51, 0.46, 0.50, (-6.0, 7.0, 39.0), -0.04),
         ],
-        mat="hair_hi", overlap=0.30, stage="blockout",
+        mat="hair_hi", overlap=0.24, stage="blockout",
     )
-    mb.add_box_c("bang_c_root_r", "hair_bang_c", (0.45, 28.18, -2.70), (0.88, 0.62, 0.56),
-                 rot=(10.0, 0.0, 14.0), mat="hair_inner", shade_bias=0.02, stage="detail")
-    mb.add_box_c("bang_c_root_l", "hair_bang_c", (-0.72, 28.20, -2.70), (0.82, 0.60, 0.54),
-                 rot=(10.0, 0.0, -14.0), mat="hair_inner", shade_bias=0.02, stage="detail")
+    mb.add_lock_chain(
+        "bang_r_main", "hair_bang_r", (1.37, 28.43, -2.78),
+        [
+            (1.32, 1.47, 0.99, (8.0, -6.0, 31.0), -0.04),
+            (1.18, 1.27, 0.93, (7.0, -8.0, 38.0), 0.01),
+            (0.92, 1.30, 0.79, (-9.0, -9.0, 68.0), 0.06),
+            (0.63, 1.14, 0.53, (-51.0, -10.0, 72.0), 0.09),
+        ],
+        overlap=0.26, stage="blockout",
+    )
+    mb.add_lock_chain(
+        "bang_l_main", "hair_bang_l", (-1.65, 28.50, -2.74),
+        [
+            (1.17, 1.30, 0.98, (9.0, 8.0, -34.0), -0.04),
+            (1.08, 1.23, 0.82, (5.0, 11.0, -25.0), 0.00),
+            (0.83, 1.27, 0.66, (-17.0, 12.0, -67.0), 0.07),
+        ],
+        overlap=0.28, stage="blockout",
+    )
+    for side, sign in (("r", 1.0), ("l", -1.0)):
+        mb.add_box_c(f"temple_{side}", f"hair_bang_{side}",
+                     (sign * 2.90, 27.06, -2.16), (1.32, 2.64, 1.38),
+                     rot=(8.0, -sign * 18.0, sign * 16.0), mat="hair", shade_bias=-0.08, stage="detail")
 
-    # Right sweeping winged bang (starts higher & wider to leave right brow fully visible!)
+    # The right lock folds over itself at the jaw; the left sweeps away.
     mb.add_lock_chain(
-        "bang_r_main", "hair_bang_r", (1.76, 28.25, -2.68),
+        "side_r_cheek", "hair_side_r", (3.07, 26.34, -2.14),
         [
-            (1.22, 1.28, 0.82, (8.0, -10.0, 28.0), 0.03),
-            (1.14, 1.32, 0.76, (4.0, -18.0, 48.0), 0.08),
-            (0.94, 1.32, 0.68, (-2.0, -24.0, 68.0), 0.12),
-            (0.68, 0.82, 0.56, (-4.0, -28.0, 78.0), 0.14),
+            (1.12, 1.63, 1.33, (8.0, -14.0, 0.0), -0.06),
+            (0.99, 1.63, 1.23, (9.0, -13.0, -7.0), 0.02),
+            (0.79, 0.55, 1.05, (14.0, -15.0, -28.0), -0.01),
         ],
-        mat="hair", overlap=0.32, stage="blockout",
+        overlap=0.26, stage="blockout",
     )
+    mb.add_box_c("side_r_fold", "hair_side_r", (2.52, 23.48, -2.64), (0.65, 1.04, 0.62),
+                 rot=(12.0, -18.0, -20.0), mat="hair_hi", shade_bias=0.04, stage="detail")
     mb.add_lock_chain(
-        "bang_r_sub", "hair_bang_r", (2.42, 28.02, -2.28),
+        "side_l_cheek", "hair_side_l", (-3.08, 26.64, -2.22),
         [
-            (1.16, 1.22, 0.84, (4.0, -16.0, 24.0), -0.04),
-            (0.96, 1.18, 0.74, (0.0, -22.0, 46.0), 0.04),
+            (1.04, 1.96, 1.26, (8.0, 9.0, 1.0), -0.02),
+            (0.80, 1.98, 1.09, (5.0, 15.0, -9.0), 0.02),
         ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("bang_r_arch", "hair_bang_r", (1.18, 28.02, -2.72), (1.12, 0.46, 0.52),
-                 rot=(8.0, 0.0, 12.0), mat="hair", shade_bias=-0.02, stage="detail")
-
-    # Left sweeping winged bang (open forehead above left brow, flips out past left temple!)
-    mb.add_lock_chain(
-        "bang_l_main", "hair_bang_l", (-1.80, 28.22, -2.68),
-        [
-            (1.18, 1.26, 0.80, (8.0, 10.0, -26.0), 0.04),
-            (1.10, 1.28, 0.74, (4.0, 18.0, -46.0), 0.09),
-            (0.92, 1.22, 0.66, (-2.0, 24.0, -68.0), 0.13),
-            (0.66, 0.78, 0.54, (-4.0, 26.0, -76.0), 0.15),
-        ],
-        mat="hair", overlap=0.32, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "bang_l_sub", "hair_bang_l", (-2.44, 27.98, -2.26),
-        [
-            (1.14, 1.18, 0.82, (4.0, 16.0, -22.0), -0.04),
-            (0.92, 1.14, 0.72, (0.0, 22.0, -44.0), 0.04),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("bang_l_arch", "hair_bang_l", (-1.22, 28.02, -2.72), (1.08, 0.44, 0.50),
-                 rot=(8.0, 0.0, -12.0), mat="hair", shade_bias=-0.02, stage="detail")
-
-    # --- 4. Cheek-framing front side locks (cleanly hugging cheek edge, no face poke-through!) ---
-    mb.add_lock_chain(
-        "side_r_cheek", "hair_side_r", (2.96, 26.25, -1.78),
-        [
-            (0.92, 1.45, 1.16, (4.0, -6.0, 4.0), -0.02),
-            (0.84, 1.35, 1.06, (5.0, -8.0, 1.0), 0.04),
-            (0.66, 0.90, 0.84, (6.0, -10.0, -3.0), 0.08),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "side_r_inner", "hair_side_r", (2.78, 25.75, -1.16),
-        [
-            (0.64, 1.42, 0.76, (0.0, -6.0, 5.0), -0.14),
-            (0.54, 1.22, 0.64, (2.0, -8.0, 0.0), -0.10),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-    mb.add_lock_chain(
-        "side_l_cheek", "hair_side_l", (-2.96, 26.20, -1.74),
-        [
-            (0.92, 1.42, 1.14, (4.0, 6.0, -6.0), -0.02),
-            (0.82, 1.32, 1.02, (5.0, 8.0, -11.0), 0.05),
-            (0.64, 0.88, 0.82, (6.0, 10.0, -2.0), 0.09),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "side_l_inner", "hair_side_l", (-2.78, 25.75, -1.14),
-        [
-            (0.64, 1.42, 0.76, (0.0, 6.0, -5.0), -0.14),
-            (0.54, 1.18, 0.64, (2.0, 8.0, 0.0), -0.10),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
+        overlap=0.28, stage="blockout",
     )
 
-    # --- 5. Bold, fluffy, radiating side-flare clusters (behind ears & below goggle strap!) ---
-    for side, sgn, bn, asym in (("r", 1.0, "hair_flare_r", 1.0), ("l", -1.0, "hair_flare_l", 0.94)):
-        # Upper spiky flick bursting right out from behind the goggle strap
-        mb.add_lock_chain(
-            f"flare_{side}_up1", bn, (sgn * 3.15, 27.15, 0.95),
-            [
-                (1.12, 1.35 * asym, 1.18, (-8.0, sgn * 8.0, sgn * 58.0), 0.02),
-                (0.86, 1.15 * asym, 0.96, (-10.0, sgn * 12.0, sgn * 82.0), 0.08),
-            ],
-            mat="hair", overlap=0.30, stage="blockout",
-        )
-        # Upper-mid dramatic outward wing (bold, broad voxel lock, shifted slightly back to reveal ear!)
-        mb.add_lock_chain(
-            f"flare_{side}_mid1", bn, (sgn * 3.10, 26.62, 0.55),
-            [
-                (1.26, 1.42 * asym, 1.42, (-8.0, -sgn * 6.0, sgn * 44.0), 0.02),
-                (1.06, 1.32 * asym, 1.22, (-10.0, -sgn * 4.0, sgn * 64.0), 0.08),
-                (0.80, 0.78 * asym, 0.96, (-8.0, 0.0, sgn * 74.0), 0.11),
-            ],
-            mat="hair", overlap=0.30, stage="blockout",
-        )
-        # Mid-rear chunky sweeping wing
-        mb.add_lock_chain(
-            f"flare_{side}_mid2", bn, (sgn * 2.95, 26.40, 1.65),
-            [
-                (1.24, 1.55, 1.28, (-16.0, sgn * 14.0, sgn * 34.0), -0.02),
-                (1.02, 1.42 * asym, 1.08, (-20.0, sgn * 18.0, sgn * 52.0), 0.05),
-                (0.76, 0.85, 0.82, (-18.0, sgn * 20.0, sgn * 62.0), 0.08),
-            ],
-            mat="hair", overlap=0.30, stage="detail",
-        )
-        # Lower-mid chunky bob-flare lock (angles down-out cleanly behind ear, leaving ear visible)
-        mb.add_lock_chain(
-            f"flare_{side}_low1", bn, (sgn * 2.94, 25.48, 1.18),
-            [
-                (1.28, 1.55, 1.38, (-10.0, sgn * 4.0, sgn * 22.0), -0.06),
-                (1.06, 1.42, 1.16, (-12.0, sgn * 8.0, sgn * 34.0), 0.02),
-            ],
-            mat="hair", overlap=0.30, stage="blockout",
-        )
-        # Lower-rear fluffy lock
-        mb.add_lock_chain(
-            f"flare_{side}_low2", bn, (sgn * 2.65, 25.30, 2.05),
-            [
-                (1.22, 1.55, 1.20, (-18.0, sgn * 14.0, sgn * 18.0), -0.08),
-                (0.96, 1.48, 0.98, (-22.0, sgn * 16.0, sgn * 28.0), 0.0),
-            ],
-            mat="hair", overlap=0.28, stage="detail",
-        )
-        # Deep recessed inner lock right behind ear for rich layered shadow
-        mb.add_lock_chain(
-            f"flare_{side}_deep", bn, (sgn * 2.55, 24.85, 1.15),
-            [
-                (1.05, 1.45, 1.15, (-6.0, 0.0, sgn * 12.0), -0.18),
-                (0.86, 1.20, 0.92, (-8.0, 0.0, sgn * 18.0), -0.12),
-            ],
-            mat="hair_inner", overlap=0.26, stage="detail",
-        )
-        # Small upper-temple tuft right under the goggle strap (above ear)
+    # Full bob under the leather band. Dark interior at the nape, broad outer
+    # planes swept down behind the ears and a single kicked-out lock on her right.
+    for side, sign in (("r", 1.0), ("l", -1.0)):
+        bn = f"hair_flare_{side}"
+        mb.add_box_c(f"side_{side}_inner", f"hair_side_{side}",
+                     (sign * 3.04, 25.06, -1.44), (0.82, 3.62, 1.04),
+                     rot=(4.0, -sign * 6.0, sign * 3.0), mat="hair_inner", stage="detail")
         mb.add_box_c(f"flare_{side}_temple", bn,
-                     (sgn * 3.55, 26.55, -0.95), (0.98, 1.15, 1.28),
-                     rot=(-4.0, -sgn * 12.0, sgn * 38.0), mat="hair", shade_bias=0.02, stage="detail")
-
-    # --- 6. Rear 3-tier layered hair (varied organic chunky widths, staggered lengths, tousled!) ---
-    # Tier 1: upper-back locks hugging the rounded skull smoothly ABOVE the goggle strap (6 varied locks)
-    t1_specs = [
-        (-2.38, 29.18, 2.28, 1.58, 1.38, -22.0, -20.0, -14.0, 0.02),
-        (-1.28, 29.58, 2.58, 1.72, 1.48, -20.0, -9.0, -6.0, 0.06),
-        (-0.22, 29.74, 2.74, 1.44, 1.52, -21.0, 3.0, 4.0, 0.09),
-        (0.76, 29.66, 2.68, 1.66, 1.46, -19.0, 7.0, 6.0, 0.06),
-        (1.82, 29.40, 2.48, 1.52, 1.42, -22.0, 14.0, 11.0, 0.04),
-        (2.58, 28.98, 2.18, 1.34, 1.32, -20.0, 22.0, 17.0, 0.01),
-    ]
-    for i, (x, y, z, w, ln, rx, ry, rz, b) in enumerate(t1_specs):
+                     (sign * 3.47, 26.46, -0.68), (1.14, 1.82, 1.84),
+                     rot=(-9.0, -sign * 12.0, sign * 15.0), mat="hair", shade_bias=-0.04, stage="detail")
+        mb.add_box_c(f"flare_{side}_deep", bn,
+                     (sign * 3.04, 25.17, 1.68), (1.26, 3.38, 1.48),
+                     rot=(-6.0, sign * 8.0, sign * 8.0), mat="hair_inner", stage="blockout")
         mb.add_lock_chain(
-            f"back_t1_{i}", "hair_back_upper", (x, y, z),
+            f"flare_{side}_low", bn, (sign * 3.14, 26.43, 1.90),
             [
-                (w, ln, 1.02, (rx, ry, rz), b),
-                (w * 0.86, ln * 0.52, 0.84, (rx * 0.25, ry, rz * 1.1), b + 0.03),
+                (1.58, 2.06, 1.70, (-11.0, sign * 15.0, sign * 16.0), -0.07),
+                (1.08, 1.82, 1.14, (4.0, sign * 12.0, -sign * 7.0), 0.00),
             ],
-            mat="hair", overlap=0.30, stage="detail",
+            stage="blockout",
         )
-
-    # Tier 2: mid-back tousled locks bursting out BELOW the goggle strap (varied widths/lengths/flips!)
-    t2_specs = [
-        (-2.58, 26.82, 2.58, 1.52, 1.42, -18.0, -22.0, -22.0, -0.02, -16.0),
-        (-1.48, 26.92, 2.96, 1.78, 1.76, -22.0, -11.0, -8.0, 0.04, -12.0),
-        (-0.36, 26.96, 3.12, 1.24, 1.36, -17.0, -5.0, 7.0, 0.07, -18.0),
-        (0.52, 26.94, 3.14, 1.82, 1.82, -23.0, 4.0, -5.0, 0.05, -10.0),
-        (1.68, 26.88, 2.92, 1.48, 1.50, -20.0, 13.0, 14.0, 0.02, -16.0),
-        (2.62, 26.78, 2.56, 1.56, 1.66, -19.0, 21.0, 24.0, -0.01, -14.0),
-    ]
-    for i, (x, y, z, w, ln, rx, ry, rz, b, drx) in enumerate(t2_specs):
-        mb.add_lock_chain(
-            f"back_t2_{i}", "hair_back_upper", (x, y, z),
-            [
-                (w, ln, 1.08, (rx, ry, rz), b),
-                (w * 0.72, ln * 0.88, 0.84, (rx + drx, ry, rz * 1.45), b + 0.06),
-            ],
-            mat="hair", overlap=0.32, stage="blockout" if i in (0, 3, 5) else "detail",
-        )
-    # 2 overlapping lively accent wisps breaking up the mid-back silhouette
     mb.add_lock_chain(
-        "back_wisp_r", "hair_back_upper", (1.15, 26.75, 3.22),
-        [(0.96, 1.32, 0.78, (-28.0, 10.0, 18.0), 0.08), (0.68, 1.05, 0.62, (-38.0, 12.0, 28.0), 0.12)],
-        mat="hair_hi", overlap=0.28, stage="detail",
+        "flare_r_sweep", "hair_flare_r", (3.54, 27.14, 0.58),
+        [
+            (1.40, 1.53, 1.43, (-23.0, -10.0, 18.0), 0.02),
+            (1.26, 1.68, 1.36, (-24.0, -12.0, 39.0), 0.10),
+            (0.90, 1.33, 1.02, (-24.0, -9.0, 21.0), 0.08),
+        ],
+        stage="blockout",
+    )
+    mb.add_box_c("flare_r_curl", "hair_flare_r", (4.22, 26.92, 1.58), (1.65, 0.82, 1.14),
+                 rot=(-3.0, -12.0, 10.0), mat="hair_hi", shade_bias=0.03, stage="detail")
+    mb.add_lock_chain(
+        "flare_r_flick", "hair_flare_r", (3.49, 26.63, 1.26),
+        [(1.17, 1.32, 1.27, (-12.0, 8.0, 40.0), 0.03),
+         (0.88, 1.58, 1.04, (-19.0, 9.0, 61.0), 0.15)],
+        stage="detail",
     )
     mb.add_lock_chain(
-        "back_wisp_l", "hair_back_upper", (-1.02, 26.72, 3.20),
-        [(0.92, 1.28, 0.76, (-26.0, -10.0, -16.0), 0.08), (0.64, 0.98, 0.60, (-36.0, -12.0, -26.0), 0.12)],
-        mat="hair_hi", overlap=0.28, stage="detail",
+        "flare_l_sweep", "hair_flare_l", (-3.48, 27.04, 0.82),
+        [(1.43, 2.08, 1.68, (-11.0, 14.0, -17.0), 0.00),
+         (1.05, 1.39, 1.35, (-17.0, 20.0, -33.0), 0.04)],
+        stage="blockout",
     )
 
-    # Tier 3: lower-back / nape staggered tousled locks (asymmetric, organic, clears scarf knot)
-    t3_specs = [
-        (-2.18, 25.15, 2.62, 1.48, 1.56, -13.0, -15.0, -16.0, -0.09),
-        (-1.05, 25.22, 2.94, 1.62, 1.32, -16.0, -6.0, -4.0, -0.05),
-        (0.08, 25.24, 3.04, 1.42, 1.62, -15.0, 2.0, 5.0, -0.04),
-        (1.18, 25.18, 2.90, 1.64, 1.38, -16.0, 9.0, 8.0, -0.06),
-        (2.24, 25.12, 2.60, 1.46, 1.52, -14.0, 15.0, 17.0, -0.09),
-    ]
-    for i, (x, y, z, w, ln, rx, ry, rz, b) in enumerate(t3_specs):
+    # The back follows the curve of the strap. Stagger the parting so the
+    # larger copper planes read as a bob rather than stacked rows of spikes.
+    for i, (x, y, z, w, ry, rz) in enumerate([
+        (-2.23, 29.28, 2.28, 2.02, -24, -12),
+        (-0.82, 29.64, 2.64, 1.72, -11, 4),
+        (0.78, 29.72, 2.60, 1.98, 8, 8),
+        (2.33, 29.22, 2.19, 1.82, 22, 14),
+    ]):
+        mb.add_box_c(f"back_crown_{i}", "hair_back_upper", (x, y - 0.85, z + 0.28),
+                     (w, 1.96, 1.05), rot=(-22, ry, rz), mat="hair", shade_bias=0.05, stage="detail")
+    for i, (x, z, w, length, ry, rz, bias) in enumerate([
+        (-2.54, 2.41, 1.82, 1.48, -26, -20, -0.03),
+        (-1.32, 2.91, 1.92, 1.90, -13, -9, 0.04),
+        (0.12, 3.16, 1.66, 1.56, 4, 11, 0.01),
+        (1.52, 2.91, 1.82, 1.76, 15, 8, 0.06),
+        (2.58, 2.34, 1.68, 1.64, 25, 22, -0.04),
+    ]):
         mb.add_lock_chain(
-            f"back_t3_{i}", "hair_back_lower", (x, y, z),
-            [
-                (w, ln, 0.98, (rx, ry, rz), b),
-                (w * 0.68, ln * 0.74, 0.72, (rx - 12.0, ry, rz * 1.3), b + 0.04),
-            ],
-            mat="hair", overlap=0.28, stage="detail",
+            f"back_wave_{i}", "hair_back_upper", (x, 26.90, z),
+            [(w, length, 1.26, (-18, ry, rz), bias),
+             (w * 0.81, length * 0.74, 0.98, (-10, ry, rz * 1.42), bias - 0.06)],
+            stage="blockout",
+        )
+    for i, (x, z, w, length, ry, rz) in enumerate([
+        (-2.16, 2.66, 1.62, 2.54, -18, -13),
+        (-0.62, 3.05, 1.96, 2.36, -6, 7),
+        (0.98, 2.94, 1.70, 2.60, 9, 1),
+        (2.28, 2.64, 1.64, 2.44, 16, 16),
+    ]):
+        mb.add_lock_chain(
+            f"back_nape_{i}", "hair_back_lower", (x, 25.18, z),
+            [(w, length * 0.56, 1.32, (-14, ry, rz), -0.10),
+             (w * 0.84, length * 0.44, 1.13, (6, ry + 4, rz * 0.65), -0.08)],
+            stage="detail",
         )
 
 
@@ -558,21 +469,21 @@ def _build_scarf(mb: ModelBuilder) -> None:
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         mb.add_box_c(f"scarf_col_s_{side}", "scarf", (sgn * 1.42, 22.02, 0.05), (0.78, 0.94, 2.65),
                      rot=(-10.0, -sgn * 4.0, sgn * 10.0), mat="scarf", shade_bias=-0.02, stage="blockout")
-        mb.add_box_c(f"scarf_col_f_{side}", "scarf", (sgn * 0.82, 21.72, -1.28), (1.72, 0.96, 0.82),
+        mb.add_box_c(f"scarf_col_f_{side}", "scarf", (sgn * 0.92, 21.56, -1.35), (1.96, 0.96, 0.84),
                      rot=(-12.0, sgn * 18.0, sgn * 18.0), mat="scarf", shade_bias=0.05, stage="blockout")
         # Upper folded rim puff
-        mb.add_box_c(f"scarf_rim_{side}", "scarf", (sgn * 0.88, 22.18, -1.10), (1.58, 0.48, 0.62),
+        mb.add_box_c(f"scarf_rim_{side}", "scarf", (sgn * 0.98, 22.00, -1.14), (1.74, 0.48, 0.68),
                      rot=(-10.0, sgn * 16.0, sgn * 14.0), mat="scarf", shade_bias=0.10, stage="detail")
 
     # Front wide draped 2-tier bandana (two seamless overlapping V-ribbons, matches ember_torso.png!)
-    mb.add_box_c("scarf_fold_r", "scarf_front", (0.66, 21.38, -1.66), (2.06, 0.90, 0.78),
+    mb.add_box_c("scarf_fold_r", "scarf_front", (0.76, 21.44, -1.72), (2.32, 0.86, 0.78),
                  rot=(10.0, 14.0, 25.0), mat="scarf", shade_bias=0.08, stage="blockout")
-    mb.add_box_c("scarf_fold_l", "scarf_front", (-0.66, 21.38, -1.62), (2.06, 0.88, 0.76),
+    mb.add_box_c("scarf_fold_l", "scarf_front", (-0.76, 21.44, -1.68), (2.32, 0.84, 0.76),
                  rot=(10.0, -14.0, -25.0), mat="scarf", shade_bias=0.06, stage="blockout")
     mb.add_box_c("scarf_fold_mid", "scarf_front", (0.0, 21.14, -1.72), (0.98, 0.98, 0.56),
                  rot=(10.0, 0.0, 45.0), mat="scarf", shade_bias=0.10, stage="detail")
     # Lower V-point tucked cleanly under the upper fold so only its crisp bottom triangle shows
-    mb.add_box_c("scarf_v_lower_c", "scarf_front", (0.0, 20.68, -1.64), (1.52, 1.52, 0.56),
+    mb.add_box_c("scarf_v_lower_c", "scarf_front", (0.0, 20.95, -1.70), (1.54, 1.54, 0.56),
                  rot=(8.0, 0.0, 45.0), mat="scarf", shade_bias=-0.02, stage="detail")
     mb.add_box_c("scarf_v_wing_r", "scarf_front", (0.68, 20.82, -1.56), (1.36, 0.68, 0.50),
                  rot=(8.0, 12.0, 36.0), mat="scarf", shade_bias=-0.04, stage="detail")
@@ -616,29 +527,29 @@ def _build_torso_and_overalls(mb: ModelBuilder) -> None:
                  rot=(0.0, 0.0, -4.0), mat="overall_cuff", shade_bias=0.08, stage="detail")
 
     # --- Waist (narrowest sculpted point) ---
-    mb.add_cube("waist_band", "waist", (-2.48, 15.72, -1.62), (2.48, 16.58, 1.64),
+    mb.add_cube("waist_band", "waist", (-2.32, 15.72, -1.62), (2.32, 16.58, 1.64),
                 mat="overall_cuff", shade_bias=0.03, stage="blockout")
-    mb.add_cube("waist_shirt", "waist", (-2.34, 16.45, -1.48), (2.34, 17.75, 1.52),
+    mb.add_cube("waist_shirt", "waist", (-2.16, 16.45, -1.48), (2.16, 17.75, 1.52),
                 mat="shirt", shade_bias=-0.04, stage="blockout")
     # Side brass overall-waistband buttons
     for side, sgn in (("r", 1.0), ("l", -1.0)):
-        mb.add_box_c(f"waist_btn_{side}", "waist", (sgn * 2.54, 16.22, -0.25), (0.26, 0.34, 0.34),
+        mb.add_box_c(f"waist_btn_{side}", "waist", (sgn * 2.38, 16.22, -0.25), (0.26, 0.34, 0.34),
                      mat="brass", stage="detail")
         # Subtle bloused shirt fold tucking into waist
-        mb.add_box_c(f"waist_fold_{side}", "waist", (sgn * 2.32, 17.08, 0.02), (0.42, 0.92, 2.68),
+        mb.add_box_c(f"waist_fold_{side}", "waist", (sgn * 2.20, 17.08, 0.02), (0.44, 1.16, 2.70),
                      rot=(0.0, 0.0, -sgn * 10.0), mat="shirt", shade_bias=-0.02, stage="detail")
 
     # --- Chest (olive-green rolled-sleeve shirt) ---
-    mb.add_cube("chest_core", "chest", (-2.66, 17.52, -1.58), (2.66, 21.85, 1.62),
+    mb.add_cube("chest_core", "chest", (-2.44, 17.52, -1.58), (2.44, 21.85, 1.62),
                 mat="shirt", stage="blockout", face_tags={"south": "shirt_back"})
     mb.add_cube("chest_upper", "chest", (-2.76, 19.65, -1.52), (2.76, 21.62, 1.56),
                 mat="shirt", shade_bias=0.03, stage="detail")
-    # Gentle sloped shoulder caps
+    # Sloped shoulder caps
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         mb.add_box_c(f"shoulder_slope_{side}", "chest", (sgn * 2.05, 21.78, 0.02), (1.72, 0.62, 2.98),
                      rot=(0.0, 0.0, -sgn * 12.0), mat="shirt", shade_bias=0.06, stage="detail")
-        # Subtle side-rib taper connecting 5.32 chest to 4.68 waist
-        mb.add_box_c(f"chest_taper_{side}", "chest", (sgn * 2.52, 18.45, 0.02), (0.46, 1.85, 2.86),
+        # Bias-cut side panel from shoulder to tucked waist
+        mb.add_box_c(f"chest_taper_{side}", "chest", (sgn * 2.40, 18.56, 0.02), (0.52, 2.26, 2.78),
                      rot=(0.0, 0.0, -sgn * 11.0), mat="shirt", shade_bias=-0.03, stage="detail")
     # Subtle natural tailored front chest contour (restrained, adult, non-exaggerated)
     mb.add_box_c("chest_front_up", "chest", (0.0, 19.65, -1.56), (4.68, 2.15, 0.68),
@@ -652,17 +563,17 @@ def _build_torso_and_overalls(mb: ModelBuilder) -> None:
                  mat="shirt", shade_bias=-0.04, stage="detail")
 
     # --- Overall front bib, chest pocket, and straps ---
-    mb.add_box_c("bib_low", "overall_bib", (0.0, 17.42, -1.78), (3.78, 2.12, 0.44),
+    mb.add_box_c("bib_low", "overall_bib", (0.0, 17.34, -1.78), (3.92, 2.28, 0.44),
                  rot=(-6.0, 0.0, 0.0), mat="overall", stage="blockout",
                  face_tags={"north": "overall_bib"})
-    mb.add_box_c("bib_up", "overall_bib", (0.0, 19.05, -1.80), (3.72, 1.68, 0.44),
+    mb.add_box_c("bib_up", "overall_bib", (0.0, 19.05, -1.80), (3.96, 1.68, 0.44),
                  rot=(6.0, 0.0, 0.0), mat="overall", shade_bias=0.03, stage="blockout",
                  face_tags={"north": "overall_bib"})
     # 3D stitched chest pocket + proud flap (ember_torso.png!)
-    mb.add_box_c("bib_pocket", "overall_bib", (0.0, 17.78, -2.02), (2.56, 2.02, 0.34),
+    mb.add_box_c("bib_pocket", "overall_bib", (0.0, 17.78, -2.02), (2.70, 2.14, 0.34),
                  rot=(-2.0, 0.0, 0.0), mat="overall", shade_bias=0.05,
                  face_tags={"north": "bib_pocket"}, stage="detail")
-    mb.add_box_c("bib_pocket_flap", "overall_bib", (0.0, 18.62, -2.08), (2.66, 0.56, 0.38),
+    mb.add_box_c("bib_pocket_flap", "overall_bib", (0.0, 18.62, -2.08), (2.80, 0.62, 0.38),
                  rot=(2.0, 0.0, 0.0), mat="overall_cuff", shade_bias=0.09,
                  face_tags={"north": "pocket_flap"}, stage="detail")
 
@@ -693,15 +604,15 @@ def _build_torso_and_overalls(mb: ModelBuilder) -> None:
     # Left-strap modular 4-point faceted gold star clasp (default ON, distinct Z depths -> 0 z-fight!)
     sc = (-1.42, 19.82, -2.04)
     mb.add_box_c("star_core", "left_strap_star_clasp", sc, (0.68, 0.68, 0.38),
-                 rot=(10.0, 0.0, 45.0), mat="gold_star", shade_bias=0.10, stage="detail")
+                 rot=(10.0, 0.0, 45.0), mat="gold_star", face_px={"north": (6, 6)}, stage="detail")
     mb.add_box_c("star_crest", "left_strap_star_clasp", (-1.42, 19.82, -2.12), (0.38, 0.38, 0.28),
-                 rot=(10.0, 0.0, 45.0), mat="gold_star", shade_bias=0.16, stage="detail")
+                 rot=(10.0, 0.0, 45.0), mat="gold_star", face_px={"north": (4, 4)}, stage="detail")
     mb.add_box_c("star_v_mid", "left_strap_star_clasp", (-1.42, 19.82, -2.02), (0.40, 1.18, 0.34),
-                 rot=(10.0, 0.0, 0.0), mat="gold_star", shade_bias=0.06, stage="detail")
+                 rot=(10.0, 0.0, 0.0), mat="gold_star", face_px={"north": (4, 8)}, stage="detail")
     mb.add_box_c("star_v_tip", "left_strap_star_clasp", (-1.42, 19.82, -2.02), (0.25, 1.62, 0.28),
                  rot=(10.0, 0.0, 0.0), mat="gold_star", shade_bias=0.12, stage="detail")
-    mb.add_box_c("star_h_mid", "left_strap_star_clasp", (-1.42, 19.82, -2.02), (1.14, 0.40, 0.31),
-                 rot=(10.0, 0.0, 0.0), mat="gold_star", shade_bias=0.04, stage="detail")
+    mb.add_box_c("star_h_mid", "left_strap_star_clasp", (-1.42, 19.82, -2.02), (1.06, 0.40, 0.31),
+                 rot=(10.0, 0.0, 0.0), mat="gold_star", face_px={"north": (8, 4)}, stage="detail")
     mb.add_box_c("star_h_tip", "left_strap_star_clasp", (-1.42, 19.82, -2.02), (1.52, 0.25, 0.25),
                  rot=(10.0, 0.0, 0.0), mat="gold_star", shade_bias=0.08, stage="detail")
 
@@ -724,7 +635,7 @@ def _build_belt_and_accessories(mb: ModelBuilder) -> None:
     # Large 3D hollow square brass buckle slightly left of center
     bk_pos = _add_local_pos(bo, br, (-0.95, 0.0, -2.02))
     mb.add_hollow_buckle("belt_buckle", "belt", bk_pos, 1.62, 1.56, 0.38, 0.32,
-                         rot=br, mat="brass", prong=True, stage="detail")
+                         rot=br, mat="brass", stage="detail")
     # Belt tail end peeking slightly past the buckle on the right
     _add_local_box(mb, "belt_tail", "belt", bo, br,
                    (-0.15, -0.44, -2.14), (0.85, 0.44, -1.86),
@@ -757,13 +668,13 @@ def _build_belt_and_accessories(mb: ModelBuilder) -> None:
                          1.28, 1.30, 0.34, 0.27, rot=(4.0, 0.0, -9.0), mat="brass", stage="detail")
 
     # --- Hero 3D right-hip leather tool pouch (ember_torso.png!) ---
-    # Positioned cleanly outboard of right_thigh (x=2.90) with a gentle forward angle (ry=+12)
+    # Positioned cleanly outboard of right_thigh (x=2.95) with a gentle forward angle (ry=+7)
     # so the 3-panel stitched flap + brass clasp read cleanly in 3/4 view with minimal thigh contact.
-    po = (3.94, 11.48, -0.22)
-    pr = (0.0, 12.0, -2.0)
-    # Main body (depth along local X = 1.48, height Y = 3.80, width along Z = 3.16)
+    po = (4.02, 11.48, -0.28)
+    pr = (0.0, 7.0, 0.75)
+    # Recess the inner side to clear the raised thigh patch when carrying a lantern
     _add_local_box(mb, "pouch_body", "tool_pouch", po, pr,
-                   (-0.68, -1.88, -1.56), (0.78, 1.56, 1.56),
+                   (-0.48, -1.88, -1.56), (0.78, 1.56, 1.56),
                    mat="leather", stage="blockout", face_tags={"east": "pouch_front"})
     # Recessed dark interior opening under the arched flap
     _add_local_box(mb, "pouch_mouth", "tool_pouch", po, pr,
@@ -771,7 +682,7 @@ def _build_belt_and_accessories(mb: ModelBuilder) -> None:
                    mat="leather_dark", stage="detail")
     # Arched 3-part flap (top, chamfered ridge, hanging front flap)
     _add_local_box(mb, "pouch_flap_top", "tool_pouch", po, pr,
-                   (-0.74, 1.72, -1.64), (0.70, 2.04, 1.64),
+                   (-0.62, 1.72, -1.64), (0.70, 2.04, 1.64),
                    mat="leather_hi", shade_bias=0.06, stage="detail")
     _add_local_box(mb, "pouch_flap_bevel", "tool_pouch", po, pr,
                    (0.54, 1.38, -1.61), (0.98, 1.88, 1.61),
@@ -789,7 +700,7 @@ def _build_belt_and_accessories(mb: ModelBuilder) -> None:
                        mat="leather_dark", shade_bias=0.04, stage="detail")
     # Side gusset panels (front -Z and back +Z)
     _add_local_box(mb, "pouch_gusset_f", "tool_pouch", po, pr,
-                   (-0.54, -1.68, -1.74), (0.56, 1.32, -1.46),
+                   (-0.50, -1.68, -1.74), (0.56, 1.32, -1.46),
                    mat="leather", shade_bias=-0.05, stage="detail")
     _add_local_box(mb, "pouch_gusset_b", "tool_pouch", po, pr,
                    (-0.54, -1.68, 1.46), (0.56, 1.32, 1.74),
@@ -800,7 +711,7 @@ def _build_belt_and_accessories(mb: ModelBuilder) -> None:
                    mat="brass", shade_bias=0.08, stage="detail")
     # Belt hanger strap attaching pouch solidly into the angled belt (sits cleanly above thigh y=13.28!)
     _add_local_box(mb, "pouch_hanger", "tool_pouch", po, pr,
-                   (-1.12, 1.92, -0.78), (-0.28, 2.78, 0.78),
+                   (-0.92, 1.92, -0.44), (-0.14, 2.92, 0.44),
                    mat="leather_dark", stage="detail")
 
     # --- Rear-left compact brass caliper / measuring tool in leather loop ---
@@ -844,29 +755,29 @@ def _build_arms(mb: ModelBuilder) -> None:
         ub, fb, hb = f"{side}_upper_arm", f"{side}_forearm", f"{side}_hand"
 
         # Upper arm sleeve (lowered top so sloped shoulder cap rounds the silhouette cleanly)
-        mb.add_box_c(f"arm_{sh}_sleeve", ub, (cx, 19.42, 0.05), (2.30, 3.22, 2.40),
+        mb.add_box_c(f"arm_{sh}_sleeve", ub, (cx, 19.53, 0.05), (2.18, 2.44, 2.36),
                      mat="shirt", stage="blockout")
-        mb.add_box_c(f"arm_{sh}_shoulder", ub, (sgn * 3.48, 20.98, 0.05), (2.22, 1.42, 2.34),
-                     rot=(0.0, 0.0, -sgn * 24.0), mat="shirt", shade_bias=0.05, stage="detail")
+        mb.add_box_c(f"arm_{sh}_shoulder", ub, (sgn * 3.50, 20.91, 0.05), (2.52, 1.40, 2.42),
+                     rot=(0.0, 0.0, -sgn * 23.0), mat="shirt", shade_bias=0.05, stage="detail")
         # Subtle sleeve crease facet
-        mb.add_box_c(f"arm_{sh}_fold", ub, (cx + sgn * 0.12, 19.25, -0.02), (2.18, 1.38, 2.26),
+        mb.add_box_c(f"arm_{sh}_fold", ub, (cx + sgn * 0.08, 19.32, -0.02), (2.16, 1.25, 2.32),
                      rot=(4.0, 0.0, sgn * 6.0), mat="shirt", shade_bias=0.02, stage="detail")
         # Dark recessed cuff interior cap
-        mb.add_box_c(f"arm_{sh}_cuff_in", ub, (cx, 17.52, 0.05), (2.20, 0.42, 2.28),
+        mb.add_box_c(f"arm_{sh}_cuff_in", ub, (cx, 18.03, 0.05), (2.12, 0.42, 2.27),
                      mat="shirt_dark", stage="detail")
-        # Chunky 3D rolled sleeve cuff (4-bar ring wrap, outer z=1.58 != chest_core 1.62)
-        mb.add_ring_wrap(f"arm_{sh}_cuff", ub, (cx, 17.68, 0.05),
-                         2.14, 2.22, 1.28, 0.40, mat="shirt_cuff", shade_bias=0.06, stage="blockout")
+        # Roll above the joint so the bend reads as a bare elbow, not a mitten
+        mb.add_ring_wrap(f"arm_{sh}_cuff", ub, (cx, 18.22, 0.05),
+                         2.06, 2.18, 1.16, 0.38, mat="shirt_cuff", shade_bias=0.06, stage="blockout")
 
-        # Forearm (slim bare arm + overlapping elbow-joint block for clean 90° bends)
-        mb.add_box_c(f"arm_{sh}_elbow", fb, (cx, 17.12, 0.05), (1.66, 1.18, 1.72),
-                     mat="skin", shade_bias=-0.04, stage="detail")
+        # A single joint on the forearm tucks into the cuff even at full flexion.
+        mb.add_box_c(f"arm_{sh}_elbow", fb, (cx, 17.12, 0.05), (1.72, 1.64, 1.78),
+                     mat="skin", shade_bias=-0.04, stage="blockout")
         mb.add_box_c(f"arm_{sh}_fore", fb, (cx, 15.55, 0.05), (1.78, 3.18, 1.84),
                      mat="skin", stage="blockout")
         # Chunky 3D fingerless-glove wrist cuff (ember_torso.png!)
-        mb.add_ring_wrap(f"glove_{sh}_cuff", fb, (cx, 14.28, 0.05),
-                         1.72, 1.78, 1.16, 0.34, mat="glove", shade_bias=0.04, stage="blockout")
-        mb.add_box_c(f"glove_{sh}_snap", fb, (cx + sgn * 1.18, 14.28, 0.05), (0.25, 0.30, 0.30),
+        mb.add_ring_wrap(f"glove_{sh}_cuff", fb, (cx, 14.21, 0.05),
+                         1.72, 1.78, 1.08, 0.31, mat="glove", shade_bias=0.04, stage="blockout")
+        mb.add_box_c(f"glove_{sh}_snap", fb, (cx + sgn * 1.14, 14.21, 0.05), (0.25, 0.30, 0.30),
                      mat="brass", stage="detail")
 
         # Hand: fingerless glove palm wrap + exposed voxel fingers + sculpted inner thumb
@@ -905,13 +816,13 @@ def _build_legs_and_boots(mb: ModelBuilder) -> None:
         tb, sb, fb = f"{side}_thigh", f"{side}_shin", f"{side}_foot"
 
         # Thigh + hip-overlap & knee-joint inner cap (zero gap on 90° bend)
-        mb.add_box_c(f"thigh_{sh}", tb, (cx, 10.42, 0.0), (2.56, 5.72, 2.70),
+        mb.add_box_c(f"thigh_{sh}", tb, (cx, 10.42, 0.0), (2.66, 5.72, 2.76),
                      mat="overall", stage="blockout")
         mb.add_box_c(f"knee_{sh}_joint", sb, (cx, 7.62, 0.0), (2.32, 1.32, 2.42),
                      mat="overall", shade_bias=-0.06, stage="detail")
 
         # Shin trouser + chunky 3D rolled pant cuff (outer width 3.06 -> 0.18u clean gap between legs!)
-        mb.add_box_c(f"shin_{sh}_pant", sb, (cx, 6.38, 0.0), (2.48, 2.62, 2.62),
+        mb.add_box_c(f"shin_{sh}_pant", sb, (cx, 6.38, 0.0), (2.54, 2.62, 2.64),
                      mat="overall", shade_bias=-0.02, stage="blockout")
         mb.add_ring_wrap(f"pant_cuff_{sh}", sb, (cx, 5.78, 0.0),
                          2.38, 2.50, 1.56, 0.34, mat="overall_cuff", shade_bias=0.05, stage="blockout")
@@ -961,7 +872,7 @@ def _build_legs_and_boots(mb: ModelBuilder) -> None:
     # Left thigh angled brown leather strap + 3D hollow square brass buckle (ember_legs.png!)
     so = (-1.62, 9.05, 0.0)
     sr = (0.0, 0.0, -12.0)
-    mb.add_ring_wrap("thigh_strap_l", "left_thigh", so, 2.50, 2.64, 0.90, 0.26,
+    mb.add_ring_wrap("thigh_strap_l", "left_thigh", so, 2.56, 2.70, 0.98, 0.26,
                      rot=sr, mat="leather", stage="detail")
     tbk = _add_local_pos(so, sr, (-0.98, 0.0, -1.52))
     mb.add_hollow_buckle("thigh_buckle_l", "left_thigh", tbk, 1.24, 1.24, 0.32, 0.26,
@@ -995,10 +906,11 @@ def finalize_expressions(mb: ModelBuilder) -> None:
 
     # Note on brow_r (+X) Z-rotation: Rz(+deg) lifts outer (+X) end & lowers inner (-X) end (confident/furrowed)!
     # Rz(-deg) lifts inner end & lowers outer end (concerned/sad)! Mirrored on brow_l (-X).
+    # Ember lifts her left brow slightly higher when amused, independent of head tilt.
     brow_poses = {
-        "neutral":       ((0.0, 0.00, 0.0), (0.0, 0.0, 2.0),   (0.0, 0.00, 0.0), (0.0, 0.0, -2.0)),
-        "gentle_smile":  ((0.0, 0.04, 0.0), (0.0, 0.0, 3.0),   (0.0, 0.04, 0.0), (0.0, 0.0, -3.0)),
-        "happy":         ((0.0, 0.08, 0.0), (0.0, 0.0, 7.0),   (0.0, 0.08, 0.0), (0.0, 0.0, -7.0)),
+        "neutral":       ((0.0, 0.00, 0.0), (0.0, 0.0, 1.0),   (0.0, 0.08, 0.0), (0.0, 0.0, -5.0)),
+        "gentle_smile":  ((0.0, 0.02, 0.0), (0.0, 0.0, 2.0),   (0.0, 0.20, 0.0), (0.0, 0.0, -9.0)),
+        "happy":         ((0.0, 0.05, 0.0), (0.0, 0.0, 4.0),   (0.0, 0.18, 0.0), (0.0, 0.0, -10.0)),
         "curious":       ((0.0, 0.22, 0.0), (0.0, 0.0, -8.0),  (0.0, -0.06, 0.0), (0.0, 0.0, -9.0)),
         "concerned":     ((0.0, 0.06, 0.0), (0.0, 0.0, -14.0), (0.0, 0.06, 0.0), (0.0, 0.0, 14.0)),
         "surprised":     ((0.0, 0.34, 0.0), (0.0, 0.0, -6.0),  (0.0, 0.34, 0.0), (0.0, 0.0, 6.0)),
