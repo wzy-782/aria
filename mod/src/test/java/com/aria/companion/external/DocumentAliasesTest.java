@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.OperationKind;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalRequest;
@@ -250,10 +251,11 @@ class DocumentAliasesTest {
                 "Emerald Crown", descriptor));
         assertTrue(PassageSelector.isDocumentRelevant("怪鱼寻觅器", "这是一个定位器。", "", descriptor));
         assertTrue(PassageSelector.isDocumentRelevant("Pupfish Locator", "This tool emits sound.", "", descriptor));
-        String longGuide = "A field guide to freshwater habitats and their inhabitants.\n\n".repeat(35) + mention;
+        String longGuide = "A field guide to freshwater habitats and their inhabitants.\n\n".repeat(60) + mention;
+        assertTrue(longGuide.length() > ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
         String excerpt = PassageSelector.selectBestPassage(longGuide, "Aquatic Habitats", "怪鱼寻觅器", descriptor);
         assertTrue(excerpt.contains(NAME), excerpt);
-        assertTrue(excerpt.length() <= 800);
+        assertTrue(excerpt.length() <= ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
     }
 
     @Test

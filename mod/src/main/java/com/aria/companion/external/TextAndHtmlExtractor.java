@@ -23,8 +23,8 @@ import java.util.Set;
  *   <li>HTML5 rawtext handling for {@code <script>} and {@code <style>} (closed ONLY by their own
  *       closing tag), void-element-aware tag nesting depth, hidden-element skipping
  *       ({@code hidden}, {@code aria-hidden="true"}, inline {@code display:none}), and main-content
- *       container extraction ({@code id="mw-content-text"} &gt; {@code <main>}/{@code role="main"}
- *       &gt; {@code <article>} &gt; {@code <body>} &gt; whole fragment).</li>
+ *       container extraction ({@code id="mw-content-text"} &gt; {@code id="wiki-body"} &gt;
+ *       {@code <main>}/{@code role="main"} &gt; {@code <article>} &gt; {@code <body>} &gt; whole fragment).</li>
  *   <li>Single-pass HTML entity decoding with NO post-decode tag or angle-bracket stripping so
  *       command syntax such as {@code /give &lt;player&gt; &lt;item&gt;} is preserved intact.</li>
  *   <li>Extracts explicit Minecraft and mod versions ONLY when non-historical text states a single
@@ -430,6 +430,7 @@ public final class TextAndHtmlExtractor {
         String canonicalUrl = "";
 
         ContainerSpan mwSpan = new ContainerSpan();
+        ContainerSpan wikiBodySpan = new ContainerSpan();
         ContainerSpan mainSpan = new ContainerSpan();
         ContainerSpan articleSpan = new ContainerSpan();
         ContainerSpan bodySpan = new ContainerSpan();
@@ -603,6 +604,7 @@ public final class TextAndHtmlExtractor {
                 }
                 // Still update open container spans if a <header> appears inside <main>/<body>
                 mwSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
+                wikiBodySpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
                 mainSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
                 articleSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
                 bodySpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
@@ -642,14 +644,21 @@ public final class TextAndHtmlExtractor {
 
             // Update existing open container spans
             mwSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
+            wikiBodySpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
             mainSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
             articleSpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
             bodySpan.onTag(tagName, tag.closing, tag.selfClosing, lt);
 
             // Detect new main-content containers (not inside <header>, not void/self-closing)
             if (!tag.closing && !tag.selfClosing && !VOID_ELEMENTS.contains(tagName) && headerDepth == 0) {
-                if (!mwSpan.found() && "mw-content-text".equalsIgnoreCase(decodeAttrIfNeeded(tag.attrs.get("id")))) {
-                    mwSpan.start(tagName, gt + 1);
+                if (!mwSpan.found() || !wikiBodySpan.found()) {
+                    String idAttr = decodeAttrIfNeeded(tag.attrs.get("id"));
+                    if (!mwSpan.found() && "mw-content-text".equalsIgnoreCase(idAttr)) {
+                        mwSpan.start(tagName, gt + 1);
+                    } else if (!wikiBodySpan.found() && "wiki-body".equalsIgnoreCase(idAttr)) {
+                        // Prefer #wiki-body over #wiki-content so GitHub Wiki sidebars/footers stay excluded.
+                        wikiBodySpan.start(tagName, gt + 1);
+                    }
                 }
                 if (!mainSpan.found()
                         && ("main".equals(tagName)
@@ -683,6 +692,9 @@ public final class TextAndHtmlExtractor {
         if (mwSpan.found()) {
             mainStart = mwSpan.contentStart;
             mainEnd = mwSpan.resolvedEnd(len);
+        } else if (wikiBodySpan.found()) {
+            mainStart = wikiBodySpan.contentStart;
+            mainEnd = wikiBodySpan.resolvedEnd(len);
         } else if (mainSpan.found()) {
             mainStart = mainSpan.contentStart;
             mainEnd = mainSpan.resolvedEnd(len);
@@ -709,6 +721,9 @@ public final class TextAndHtmlExtractor {
         StringBuilder out = new StringBuilder(Math.min(end - start, MAX_EXTRACTED_TEXT_CHARS + 1024));
         StringBuilder headingBuf = new StringBuilder(128);
         boolean inHeading = false;
+        int tableDepth = 0;
+        boolean inTableRow = false;
+        boolean rowHasCell = false;
         String skipTag = null;
         int skipDepth = 0;
         int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
@@ -718,12 +733,14 @@ public final class TextAndHtmlExtractor {
             int lt = html.indexOf('<', pos, end);
             if (lt < 0) {
                 if (skipTag == null) {
-                    appendDecodedEntitiesOnce(inHeading ? headingBuf : out, html, pos, end, Integer.MAX_VALUE);
+                    appendHtmlText(inHeading ? headingBuf : out, html, pos, end,
+                            !inHeading && (tableDepth > 0 || inTableRow));
                 }
                 break;
             }
             if (lt > pos && skipTag == null) {
-                appendDecodedEntitiesOnce(inHeading ? headingBuf : out, html, pos, lt, Integer.MAX_VALUE);
+                appendHtmlText(inHeading ? headingBuf : out, html, pos, lt,
+                        !inHeading && (tableDepth > 0 || inTableRow));
             }
 
             // HTML comment
@@ -813,48 +830,106 @@ public final class TextAndHtmlExtractor {
 
             // Emit structural markers
             if (HEADING_TAGS.contains(tagName)) {
-                if (!tag.closing) {
+                if (inTableRow) {
+                    out.append(' ');
+                } else if (!tag.closing) {
                     if (inHeading) {
                         flushHeading(out, headingBuf);
                     }
+                    rowHasCell = false;
                     inHeading = !tag.selfClosing;
                     headingBuf.setLength(0);
                 } else if (inHeading) {
                     flushHeading(out, headingBuf);
                     inHeading = false;
                 }
+            } else if ("table".equals(tagName)) {
+                if (inHeading) {
+                    flushHeading(out, headingBuf);
+                    inHeading = false;
+                }
+                inTableRow = false;
+                rowHasCell = false;
+                if (!tag.closing && !tag.selfClosing) {
+                    if (tableDepth == 0) {
+                        out.append("\n\n");
+                    } else {
+                        appendSingleNewline(out);
+                    }
+                    tableDepth++;
+                } else if (tag.closing && tableDepth > 0) {
+                    tableDepth--;
+                    if (tableDepth == 0) {
+                        out.append("\n\n");
+                    } else {
+                        appendSingleNewline(out);
+                    }
+                }
+            } else if ("thead".equals(tagName) || "tbody".equals(tagName) || "tfoot".equals(tagName)) {
+                if (inHeading) {
+                    flushHeading(out, headingBuf);
+                    inHeading = false;
+                }
+                inTableRow = false;
+                rowHasCell = false;
+                appendSingleNewline(out);
+            } else if ("tr".equals(tagName)) {
+                if (inHeading) {
+                    flushHeading(out, headingBuf);
+                    inHeading = false;
+                }
+                appendSingleNewline(out);
+                inTableRow = !tag.closing && !tag.selfClosing;
+                rowHasCell = false;
+            } else if ("td".equals(tagName) || "th".equals(tagName)) {
+                StringBuilder target = inHeading ? headingBuf : out;
+                if (!tag.closing) {
+                    if (rowHasCell) {
+                        target.append(" | ");
+                    }
+                    rowHasCell = true;
+                } else {
+                    target.append(' ');
+                }
             } else if ("br".equals(tagName) || "hr".equals(tagName)) {
                 if (inHeading) {
                     headingBuf.append(' ');
                 } else {
-                    out.append('\n');
+                    out.append(inTableRow ? ' ' : '\n');
                 }
             } else if ("li".equals(tagName)) {
-                if (inHeading) {
-                    flushHeading(out, headingBuf);
-                    inHeading = false;
-                }
-                out.append(tag.closing ? "\n" : "\n- ");
-            } else if ("td".equals(tagName) || "th".equals(tagName)) {
-                if (tag.closing) {
+                if (inTableRow) {
+                    out.append(' ');
+                } else {
                     if (inHeading) {
-                        headingBuf.append(" | ");
-                    } else {
-                        out.append(" | ");
+                        flushHeading(out, headingBuf);
+                        inHeading = false;
                     }
+                    rowHasCell = false;
+                    out.append(tag.closing ? "\n" : "\n- ");
                 }
             } else if (PARAGRAPH_BREAK_TAGS.contains(tagName)) {
-                if (inHeading) {
-                    flushHeading(out, headingBuf);
-                    inHeading = false;
+                if (inTableRow) {
+                    out.append(' ');
+                } else {
+                    if (inHeading) {
+                        flushHeading(out, headingBuf);
+                        inHeading = false;
+                    }
+                    rowHasCell = false;
+                    out.append("\n\n");
                 }
-                out.append("\n\n");
             } else if (LINE_BREAK_TAGS.contains(tagName)) {
-                if (inHeading) {
-                    flushHeading(out, headingBuf);
-                    inHeading = false;
+                if (inTableRow) {
+                    out.append(' ');
+                } else {
+                    if (inHeading) {
+                        flushHeading(out, headingBuf);
+                        inHeading = false;
+                    }
+                    rowHasCell = false;
+                    out.append('\n');
                 }
-                out.append('\n');
             }
 
             pos = gt + 1;
@@ -864,6 +939,32 @@ public final class TextAndHtmlExtractor {
             flushHeading(out, headingBuf);
         }
         return finalizeCleanText(out);
+    }
+
+    private static void appendHtmlText(
+            StringBuilder target, String html, int from, int to, boolean collapseNewlines) {
+        int before = target.length();
+        appendDecodedEntitiesOnce(target, html, from, to, Integer.MAX_VALUE);
+        if (collapseNewlines) {
+            // Keep indented HTML table cells on one line so finalizeCleanText preserves " | " separators.
+            for (int k = before; k < target.length(); k++) {
+                char ch = target.charAt(k);
+                if (ch == '\n' || ch == '\r') {
+                    target.setCharAt(k, ' ');
+                }
+            }
+        }
+    }
+
+    private static void appendSingleNewline(StringBuilder out) {
+        int len = out.length();
+        while (len > 0 && (out.charAt(len - 1) == ' ' || out.charAt(len - 1) == '\t')) {
+            len--;
+        }
+        out.setLength(len);
+        if (len > 0 && out.charAt(len - 1) != '\n') {
+            out.append('\n');
+        }
     }
 
     private static void flushHeading(StringBuilder out, StringBuilder headingBuf) {
@@ -3126,23 +3227,11 @@ public final class TextAndHtmlExtractor {
     private static void cleanTablePipesAndTrim(StringBuilder lineBuf) {
         int start = 0;
         int end = lineBuf.length();
-        while (start < end && lineBuf.charAt(start) == ' ') {
-            start++;
-        }
-        while (end > start && lineBuf.charAt(end - 1) == ' ') {
+        while (end > start && (lineBuf.charAt(end - 1) == ' ' || lineBuf.charAt(end - 1) == '|')) {
             end--;
         }
-        if (end > start && lineBuf.charAt(end - 1) == '|') {
-            end--;
-            while (end > start && lineBuf.charAt(end - 1) == ' ') {
-                end--;
-            }
-        }
-        if (end > start && lineBuf.charAt(start) == '|') {
+        while (start < end && (lineBuf.charAt(start) == ' ' || lineBuf.charAt(start) == '|')) {
             start++;
-            while (start < end && lineBuf.charAt(start) == ' ') {
-                start++;
-            }
         }
         if (start == end) {
             lineBuf.setLength(0);

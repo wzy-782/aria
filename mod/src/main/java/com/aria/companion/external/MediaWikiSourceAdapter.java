@@ -340,8 +340,7 @@ public final class MediaWikiSourceAdapter {
         List<String> titles = new ArrayList<>(MAX_CANDIDATES_PER_SITE);
         Set<String> seen = new LinkedHashSet<>();
 
-        if (descriptor != null
-                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+        if (PassageSelector.hasSpecificObject(descriptor)) {
             String english = DocumentAliases.englishName(descriptor);
             if (!english.isEmpty()) {
                 addTitleCandidate(titles, seen, Character.isUpperCase(english.charAt(0))
@@ -414,7 +413,7 @@ public final class MediaWikiSourceAdapter {
         List<String> titles = new ArrayList<>(MAX_CANDIDATES_PER_SITE);
         Set<String> seen = new LinkedHashSet<>();
 
-        if (descriptor != null && !descriptor.displayName().isBlank()
+        if (PassageSelector.hasSpecificObject(descriptor) && !descriptor.displayName().isBlank()
                 && PassageSelector.containsCjk(descriptor.displayName())) {
             addTitleCandidate(titles, seen, descriptor.displayName().trim());
             return List.copyOf(titles);
@@ -572,13 +571,14 @@ public final class MediaWikiSourceAdapter {
             }
 
             // B3 strict relevance gate: stop at the first satisfactory page; keep best weak fallback.
+            boolean landing = PassageSelector.isLandingOrIndexUrl(page.canonicalUrl(), page.title(), descriptor);
             if (!PassageSelector.isDocumentRelevant(
-                    page.title(), excerpt, request.sanitizedQuery(), descriptor)) {
+                    page.title(), excerpt, request.sanitizedQuery(), descriptor, landing)) {
                 continue;
             }
 
             boolean mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
-                    page.pageModVersion(), page.pageMcVersion(), request);
+                    page.pageModVersion(), page.pageMcVersion(), page.title(), request);
             ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
                     PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                     page.sourceName(),
@@ -654,8 +654,7 @@ public final class MediaWikiSourceAdapter {
             return false;
         }
 
-        if (descriptor != null
-                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+        if (PassageSelector.hasSpecificObject(descriptor)) {
             for (String phrase : DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor)) {
                 if (matchesSegmentPhraseOrWords(lastSegment, phrase, descriptor)) {
                     return true;

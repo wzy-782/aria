@@ -633,15 +633,21 @@ public final class GitHubSourceAdapter {
             }
         }
 
-        // If on wiki root, follow at most 1 whole-word-matching /wiki/<Page> link (works on BOTH fresh & cached root!)
+        // If on wiki root, follow up to 2 whole-word-matching /wiki/<Page> links (works on BOTH fresh & cached root!)
         if (repoRef.subPath().isEmpty() && !wikiLinks.isEmpty()
                 && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
                 && !isCancelled(cancellationToken)) {
             String wikiPrefix = wikiBase.toLowerCase(Locale.ROOT) + "/";
-            ExtractedLink bestWikiLink = pickBestWikiLink(wikiLinks, wikiPrefix, request);
-            if (bestWikiLink != null) {
+            List<ExtractedLink> wikiCandidates = rankWikiLinks(wikiLinks, wikiPrefix, request, mcVer, 2);
+            for (ExtractedLink candidate : wikiCandidates) {
+                if (countSatisfactory(collected, request, cap) >= cap
+                        || failure.isTerminalStop()
+                        || remainingMs(deadlineEpochMs) <= MIN_REMAINING_MS_FOR_HOP
+                        || isCancelled(cancellationToken)) {
+                    break;
+                }
                 fetchWikiSubpage(
-                        bestWikiLink.url(), repoRef, request, modId, modName, modVer, mcVer,
+                        candidate.url(), repoRef, request, modId, modName, modVer, mcVer,
                         deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
             }
         }
@@ -669,7 +675,8 @@ public final class GitHubSourceAdapter {
             FailureTracker failure,
             CacheTracker cacheTracker) {
         Optional<CachedPage> cached = getCachedPage(subpageUrl, modVer, mcVer);
-        if (cached.isPresent()) {
+        if (cached.isPresent()
+                && PassageSelector.hasSubstantiveBody(cached.get().title(), cached.get().extractedText())) {
             cacheTracker.recordHit();
             addRelevantEvidenceFromPage(
                     cached.get(), CACHE_SOURCE, subpageUrl, request, collected, provenances, seenUrls);
@@ -684,17 +691,26 @@ public final class GitHubSourceAdapter {
             return;
         }
         URI baseUri = sub.finalUri() != null ? sub.finalUri() : tryCreateUri(subpageUrl);
-        ExtractedDocument extracted = sub.contentType().contains("html")
+        boolean isHtml = sub.contentType().contains("html");
+        ExtractedDocument extracted = isHtml
                 ? TextAndHtmlExtractor.extractHtml(sub.bodyText(), baseUri, modName, modId)
                 : TextAndHtmlExtractor.extractMarkdown(sub.bodyText(), baseUri, modName, modId);
-        if (extracted.text().isBlank()) {
+        String title = PassageSelector.capTitle(
+                extracted.title().isEmpty() ? (repoRef.ownerRepo() + " Wiki") : extracted.title());
+        if (!PassageSelector.hasSubstantiveBody(title, extracted.text())) {
+            if (isHtml && !failure.isTerminalStop()
+                    && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
+                    && !isCancelled(cancellationToken)) {
+                tryFetchRawWikiSubpage(
+                        subpageUrl, repoRef, request, modId, modName, modVer, mcVer,
+                        deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
+            }
             return;
         }
         CachedPage page = new CachedPage(
                 "GitHub Wiki (" + repoRef.ownerRepo() + ")",
                 subpageUrl,
-                PassageSelector.capTitle(
-                        extracted.title().isEmpty() ? (repoRef.ownerRepo() + " Wiki") : extracted.title()),
+                title,
                 modId,
                 extracted.versionHints().modVersion(),
                 extracted.versionHints().minecraftVersion(),
@@ -703,6 +719,42 @@ public final class GitHubSourceAdapter {
         // C4: Store strictly under exact fetched URL subpageUrl
         putCachedPage(subpageUrl, modVer, mcVer, page);
         addRelevantEvidenceFromPage(page, CACHE_SOURCE, subpageUrl, request, collected, provenances, seenUrls);
+    }
+
+    private void tryFetchRawWikiSubpage(
+            String subpageUrl,
+            GitHubRepoRef repoRef,
+            RetrievalRequest request,
+            String modId,
+            String modName,
+            String modVer,
+            String mcVer,
+            long deadlineEpochMs,
+            CancellationToken cancellationToken,
+            List<ExternalDocumentEvidence> collected,
+            List<PageProvenance> provenances,
+            Set<String> seenUrls,
+            FailureTracker failure,
+            CacheTracker cacheTracker) {
+        Optional<GitHubRepoRef> parsed = parseGitHubUrl(subpageUrl);
+        if (parsed.isEmpty()) {
+            return;
+        }
+        GitHubRepoRef subRef = parsed.get();
+        if (!subRef.isWiki() || subRef.subPath().isEmpty() || subRef.subPath().endsWith(".md")
+                || !subRef.owner().equalsIgnoreCase(repoRef.owner())
+                || !subRef.repo().equalsIgnoreCase(repoRef.repo())) {
+            return;
+        }
+        Optional<String> encodedSub = encodeSafePath(subRef.subPath());
+        if (encodedSub.isEmpty()) {
+            return;
+        }
+        String rawWikiUrl = "https://" + GITHUB_RAW_HOST + "/wiki/" + encodeSegment(repoRef.owner())
+                + "/" + encodeSegment(repoRef.repo()) + "/" + encodedSub.get() + ".md";
+        fetchMarkdownFile(
+                rawWikiUrl, subpageUrl, repoRef, request, modId, modName, modVer, mcVer,
+                deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
     }
 
     private void fetchMarkdownFile(
@@ -926,19 +978,21 @@ public final class GitHubSourceAdapter {
         }
     }
 
-    private static ExtractedLink pickBestWikiLink(
-            List<ExtractedLink> links, String wikiPrefix, RetrievalRequest request) {
+    private record ScoredWikiLink(ExtractedLink link, double score, int versionPref) {}
+
+    static List<ExtractedLink> rankWikiLinks(
+            List<ExtractedLink> links, String wikiPrefix, RetrievalRequest request, String mcVer, int limit) {
         ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
         List<String> targetWords = PassageSelector.extractSubjectOrQueryContentWords(
                 request.sanitizedQuery(), descriptor);
-        if (targetWords.isEmpty()) {
-            return null;
+        if (targetWords.isEmpty() || limit <= 0) {
+            return List.of();
         }
 
         List<String> exactTargets = DocumentAliases.linkTargets(request.sanitizedQuery(), descriptor);
 
-        ExtractedLink best = null;
-        double bestScore = 0.0;
+        List<ScoredWikiLink> scored = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
         for (ExtractedLink link : links) {
             URI uri = tryCreateUri(link.url());
             if (uri == null || (uri.getRawQuery() != null && !uri.getRawQuery().isEmpty())) {
@@ -948,7 +1002,8 @@ public final class GitHubSourceAdapter {
             if (!lowUrl.startsWith(wikiPrefix)
                     || lowUrl.contains("/_history")
                     || lowUrl.contains("/_edit")
-                    || PassageSelector.isNonArticleMediaWikiPath(uri.getRawPath())) {
+                    || PassageSelector.isNonArticleMediaWikiPath(uri.getRawPath())
+                    || !seen.add(lowUrl)) {
                 continue;
             }
             String slugPart = decodeSegmentSafe(lowUrl.substring(wikiPrefix.length()))
@@ -969,12 +1024,19 @@ public final class GitHubSourceAdapter {
                     matchedWords++;
                 }
             }
-            if (matchedWords > 0 && score > bestScore) {
-                bestScore = score;
-                best = link;
+            if (matchedWords > 0 && score > 0.0) {
+                int versionPref = SourceDiscoveryOrchestrator.titleMcVersionPreference(combined, mcVer);
+                scored.add(new ScoredWikiLink(link, score, versionPref));
             }
         }
-        return best;
+        scored.sort(Comparator.comparingDouble(ScoredWikiLink::score).reversed()
+                .thenComparing(Comparator.comparingInt(ScoredWikiLink::versionPref).reversed()));
+        int count = Math.min(limit, scored.size());
+        List<ExtractedLink> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            out.add(scored.get(i).link());
+        }
+        return List.copyOf(out);
     }
 
     private record DecodedReadme(String markdown, String canonicalUrl) {}
@@ -1036,8 +1098,10 @@ public final class GitHubSourceAdapter {
             return;
         }
         // B3 strict relevance gate
+        ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
+        boolean landing = PassageSelector.isLandingOrIndexUrl(page.canonicalUrl(), page.title(), descriptor);
         if (!PassageSelector.isDocumentRelevant(
-                page.title(), excerpt, request.sanitizedQuery(), request.lookupDescriptorOrNull())) {
+                page.title(), excerpt, request.sanitizedQuery(), descriptor, landing)) {
             return;
         }
         String normUrl = page.canonicalUrl().toLowerCase(Locale.ROOT);
@@ -1045,7 +1109,7 @@ public final class GitHubSourceAdapter {
             return;
         }
         boolean mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
-                page.pageModVersion(), page.pageMcVersion(), request);
+                page.pageModVersion(), page.pageMcVersion(), page.title(), request);
         collected.add(new ExternalDocumentEvidence(
                 PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                 page.sourceName(),
