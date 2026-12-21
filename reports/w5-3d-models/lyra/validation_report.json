@@ -3,26 +3,26 @@
   "errors": [],
   "warnings": [],
   "stats": {
-    "total_elements": 454,
-    "solid_cuboids": 452,
+    "total_elements": 368,
+    "solid_cuboids": 366,
     "overlay_planes": 2,
     "bones": 51,
-    "total_quads": 2714,
-    "total_triangles": 5428,
-    "visible_rest_quads": 2618,
-    "visible_rest_triangles": 5236,
+    "total_quads": 2198,
+    "total_triangles": 4396,
+    "visible_rest_quads": 2102,
+    "visible_rest_triangles": 4204,
     "texture_size": [
       512,
       512
     ],
-    "texture_sha256": "621a4f02485f4e4b40c41cd70e6e3811766b00f675fa88f3b5802f23f92f2201",
-    "texture_bytes": 29941,
-    "runtime_json_bytes": 132284,
-    "bbmodel_bytes": 342038,
-    "used_uv_texels": 123364,
-    "uv_utilization_pct": 47.06,
+    "texture_sha256": "2d83b103c97f4f3c7ec4a84aad798517fcdda4ef5467776c00159f2b5fbb3e82",
+    "texture_bytes": 28108,
+    "runtime_json_bytes": 107755,
+    "bbmodel_bytes": 284236,
+    "used_uv_texels": 131553,
+    "uv_utilization_pct": 50.18,
     "uv_overlaps": 0,
-    "median_px_per_block": 63.0,
+    "median_px_per_block": 63.5,
     "face_resolution_px": [
       48,
       48
@@ -34,16 +34,16 @@
     "detached_components": 0,
     "expressions": 11,
     "bounds_min_u": [
-      -7.425,
+      -7.144,
       0.0,
-      -6.559
+      -5.966
     ],
     "bounds_max_u": [
-      7.005,
-      33.985,
-      6.704
+      7.32,
+      33.716,
+      6.524
     ],
-    "height_blocks_scaled": 1.991
+    "height_blocks_scaled": 1.976
   },
   "zfight_sample": [],
   "sub_025_sample": [],
@@ -57,9 +57,7 @@
     "jump": {},
     "swim": {},
     "sneak": {},
-    "sit": {
-      "r_thigh_vs_book": 0.074
-    },
+    "sit": {},
     "head_track": {},
     "look_player": {},
     "hold_item": {},
@@ -71,12 +69,12 @@
   "pack_stats": {
     "tex_size": 512,
     "pad": 1,
-    "islands": 2733,
-    "used_texels": 123364,
-    "padded_texels": 204062,
-    "used_pct": 47.06,
-    "padded_pct": 77.84,
-    "max_y": 410
+    "islands": 2217,
+    "used_texels": 131553,
+    "padded_texels": 205329,
+    "used_pct": 50.18,
+    "padded_pct": 78.33,
+    "max_y": 416
   },
   "extra_checks": {
     "non_binary_alpha": 0,
@@ -86,17 +84,17 @@
     "happy_blink_distinct_states": 4,
     "exact_min_y_u": 0.0,
     "hat_brim_x_range_u": [
-      -7.425,
-      7.005
+      -7.144,
+      7.32
     ],
-    "hat_brim_width_u": 14.43,
-    "hat_on_max_y_u": 33.985,
-    "hat_on_height_blocks_scaled": 1.991,
-    "hat_off_max_y_u": 31.507,
-    "hat_off_height_blocks_scaled": 1.846,
+    "hat_brim_width_u": 14.464,
+    "hat_on_max_y_u": 33.716,
+    "hat_on_height_blocks_scaled": 1.976,
+    "hat_off_max_y_u": 31.452,
+    "hat_off_height_blocks_scaled": 1.843,
     "hair_hat_poke_count": 0,
     "hair_hat_poke_sample": [],
-    "bbmodel_sha256": "c6b39ef318ae1356320dbd90c38daa16ff8b20caa530a3460ec3a3aecf3191ba",
-    "runtime_json_sha256": "1f33af824adba4ebbb19184505596d66be737fba14568e2e106de0ad3107cdad"
+    "bbmodel_sha256": "1df6c671a9d21a65612b83708511014b5d1d277b3adc48507445f58cb98d1a45",
+    "runtime_json_sha256": "ed3101400db0c99c531872c224d5a5c485cac896979ea4293a0bfb677fb96e40"
   }
 }

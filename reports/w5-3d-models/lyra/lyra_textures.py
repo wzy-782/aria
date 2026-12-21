@@ -23,18 +23,18 @@ def _ramp(*hexes: str) -> list[tuple[int, int, int]]:
 # De-lit, harmonious material ramps (index 0 = deepest, last = brightest).
 # Never uses pure #000000 or pure #FFFFFF.
 RAMPS: dict[str, list[tuple[int, int, int]]] = {
-    "skin":         _ramp("#D69872", "#E7B08A", "#F4C7A4", "#FCD8BC", "#FEE3CC"),
+    "skin":         _ramp("#D88963", "#EA9F72", "#F8B988", "#FECCA0", "#FFE5C5"),
     "skin_neck":    _ramp("#B97B57", "#CE8E68", "#E0A37D", "#EEB793"),
     "skin_ear":     _ramp("#C4845F", "#DA9B75", "#ECB38E", "#F7CAA8"),
     "brow":         _ramp("#4B4054", "#5B4E65", "#6A5C75"),
-    "hair":         _ramp("#604F6E", "#837096", "#A694BA", "#C5B6D8", "#DFD5EC"),
+    "hair":         _ramp("#654D75", "#9378A7", "#B29AC6", "#D0B9E2", "#E8D6F6"),
     "hair_inner":   _ramp("#423450", "#554466", "#6A577D", "#7F6B94"),
-    "hair_hi":      _ramp("#746187", "#9683AB", "#B7A6CC", "#D2C5E3", "#E8E0F2"),
-    "hat":          _ramp("#221530", "#332047", "#472D61", "#5D3C7C", "#734D96"),
-    "hat_hi":       _ramp("#2D1C3F", "#402859", "#553674", "#6B478E", "#8159A6"),
-    "hat_under":    _ramp("#150D1E", "#1D1229", "#271836", "#322045"),
+    "hair_hi":      _ramp("#755984", "#A289B8", "#BFA5D1", "#DDC6EB", "#F1E2FA"),
+    "hat":          _ramp("#20132F", "#38204C", "#512D68", "#6A3B80", "#845098"),
+    "hat_hi":       _ramp("#2F1842", "#48285E", "#613578", "#75418D", "#905BA6"),
+    "hat_under":    _ramp("#180E22", "#251634", "#301E41", "#382350"),
     "hat_band":     _ramp("#341F26", "#422830", "#4F3039", "#5A3740", "#6A424C"),
-    "cloak":        _ramp("#241836", "#34234C", "#453063", "#583E7A", "#6B4E91"),
+    "cloak":        _ramp("#231433", "#34204B", "#482C63", "#603D80", "#765094"),
     "cloak_dark":   _ramp("#191127", "#231836", "#2F2046", "#3C2A57"),
     "cloak_teal":   _ramp("#224648", "#2F5E60", "#3D7879", "#4E9290", "#5FA6A3"),
     "gold_trim":    _ramp("#B07834", "#DDA44E", "#F4CB78", "#FCE6A8"),
@@ -50,8 +50,8 @@ RAMPS: dict[str, list[tuple[int, int, int]]] = {
     "leather_dark": _ramp("#24130E", "#331B14", "#43241B", "#542E22"),
     "book_cover":   _ramp("#3D2218", "#522E20", "#683B28", "#7E4730", "#91543A"),
     "book_pages":   _ramp("#C7B596", "#D9C9AD", "#E8DCC4", "#F2E8D2"),
-    "trouser":      _ramp("#291920", "#3B242D", "#4E303B", "#623E4B"),
-    "boot_cuff":    _ramp("#4B2E34", "#5D3940", "#6F444B", "#82525A", "#926068"),
+    "trouser":      _ramp("#321E2A", "#442937", "#593846", "#704656"),
+    "boot_cuff":    _ramp("#55313D", "#693E4C", "#824E5A", "#9A626E", "#AA727F"),
     "boot":         _ramp("#301D1B", "#442926", "#583532", "#6E443F", "#84554E"),
     "boot_sole":    _ramp("#231819", "#2F2021", "#3B292A", "#463132"),
     "tab_teal":     _ramp("#225658", "#358080", "#54A8A6"),
@@ -109,9 +109,11 @@ def _draw_line(buf: np.ndarray, x0: int, y0: int, x1: int, y1: int, rgb: tuple[i
 def _draw_star_node(buf: np.ndarray, cx: int, cy: int, big: bool = False) -> None:
     g = RAMPS["gold_trim"]
     if big:
-        _fill_rgba(buf, cx - 1, cy - 1, cx + 1, cy + 1, g[2])
-        _set_px(buf, cx - 1, cy - 1, g[3])
-        _set_px(buf, cx, cy, g[1])
+        _fill_rgba(buf, cx - 1, cy - 1, cx + 2, cy + 2, g[2])
+        _fill_rgba(buf, cx, cy - 2, cx + 1, cy + 3, g[2])
+        _fill_rgba(buf, cx - 2, cy, cx + 3, cy + 1, g[2])
+        _fill_rgba(buf, cx - 1, cy - 1, cx + 1, cy + 1, g[3])
+        _set_px(buf, cx + 1, cy + 1, g[1])
     else:
         _fill_rgba(buf, cx, cy, cx + 2, cy + 2, g[2])
         _set_px(buf, cx, cy, g[3])
@@ -169,36 +171,36 @@ def _paint_hair(w: int, h: int, mat: str, fn: str, tag: str, bias: float, seed: 
         v_top, v_bot = 0.02, 0.12
     else:
         v_top, v_bot = -0.05, 0.08
-    sw = 2 if w >= 4 else 1
+    sw = 3 if w >= 5 else 2
     sh = 4 if h >= 8 else max(2, h // 2)
     for y in range(h):
         vf = (y + 0.5) / max(1, h)
         cy = y // sh
         for x in range(w):
             cx = x // sw
-            strand = (_hash2(cx, 0, seed) - 0.5) * 0.26
-            facet = (_hash2(cx, cy, seed + 31) - 0.5) * 0.20
+            strand = (_hash2(cx, 0, seed) - 0.5) * 0.14
+            facet = (_hash2(cx, cy, seed + 31) - 0.5) * 0.13
             t = base_t + strand + facet + (v_top * (1.0 - vf) + v_bot * vf)
             if mat != "hair_inner" and fn in ("north", "south", "east", "west") and h >= 5:
                 if (tag == "hair_mid" and 0.24 <= vf <= 0.44) or (tag == "hair_root" and 0.56 <= vf <= 0.76):
                     t += 0.12
             if w >= 4 and (x == 0 or x == w - 1) and fn != "up":
-                t -= 0.07
+                t -= 0.04
             out[y, x, :3] = _pick(ramp, t)
     return out
 
 
 def _paint_face_base(w: int, h: int) -> np.ndarray:
-    """48x48 base face: clean fair warm-peach skin, NO freckles, whisper-soft rounded cheek warmth.
+    """48x48 warm peach skin and a small block of blush beneath each eye.
 
     head_core.north covers x=[+2.78..-2.78] (u=0..48), y=[29.60..23.80] (v=0..48).
     """
     out = np.empty((h, w, 4), dtype=np.uint8)
-    hi = _hex("#FEE2CA")
-    base = _hex("#FBD5B6")
-    mid = _hex("#F2C39F")
-    soft = _hex("#E6AE89")
-    shade = _hex("#D59772")
+    hi = _hex("#FFDFBC")
+    base = _hex("#FFD1A6")
+    mid = _hex("#F6B787")
+    soft = _hex("#EA9E73")
+    shade = _hex("#D48865")
 
     out[:, :] = (*hi, 255)
     _fill_rgba(out, 0, 0, 3, h, base)
@@ -227,14 +229,10 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
     _fill_rgba(out, 4, 21, 18, 24, base)
     _fill_rgba(out, w - 18, 21, w - 4, 24, base)
 
-    # Whisper-soft, feathered rounded cheek warmth (barely 1 step warmer, NO boxy/oval patch!)
-    cheek_outer = _hex("#FDDCC1")
-    cheek_inner = _hex("#FCD4B5")
-    for cx0 in (5, w - 13):
-        _fill_rgba(out, cx0, 37, cx0 + 8, 41, cheek_outer)
-        _fill_rgba(out, cx0 + 1, 36, cx0 + 7, 42, cheek_outer)
-        _fill_rgba(out, cx0 + 2, 38, cx0 + 6, 40, cheek_inner)
-
+    # A small apricot flush tucked just under the outer corners.
+    for x in (3, w - 10):
+        _fill_rgba(out, x, 36, x + 7, 42, _hex("#FFCDA2"))
+        _fill_rgba(out, x + 1, 36, x + 6, 41, _hex("#FFB990"))
     return out
 
 
@@ -252,111 +250,74 @@ def _draw_single_eye(
     inner_droop: int = 0,
     lower_lift: int = 0,
     glint: bool = False,
-    closed: str | None = None,
+    closed: bool = False,
     lid_skin_top: int = 0,
 ) -> None:
-    """Draws one crisp 18px-wide Lyra eye (relaxed upper lid, bright clear cyan-teal iris)."""
-    ew = 18
-    lash = _hex("#171115")
+    """Draws one crisp 20px-wide eye, from the outer corner inwards."""
+    ew = 20
+    lash = _hex("#20121A")
     lash_soft = _hex("#332733")
-    sclera = _hex("#F5EFEA")
-    sclera_sh = _hex("#DDD4D2")
-    iris_pupil = _hex("#10242C")
-    iris_top = _hex("#142E38")
-    iris_mid = _hex("#1E6D7A")
-    iris_bright = _hex("#2FA9B4")
-    iris_glow = _hex("#6CDCE2")
-    iris_rim = _hex("#1A4F5A")
-    lid_skin = _hex("#F2C29E")
-    lid_crease = _hex("#DBA07B")
+    sclera = _hex("#FFFCFA")
+    sclera_sh = _hex("#EDE2E1")
+    # Ink to petrol to a clear turquoise jet; normal albedo, no emissive layer.
+    iris = _ramp("#112837", "#1B4656", "#266879", "#21919D", "#29C3C3", "#49E3E0", "#84F9EF")
+    lid_skin = _hex("#F8B88B")
+    lid_crease = _hex("#E69E77")
 
     def px(lx: int, y: int, col: tuple[int, int, int]) -> None:
         gx = x0 + (lx if is_right_char else (ew - 1 - lx))
         if 0 <= gx < buf.shape[1] and 0 <= y < buf.shape[0]:
             buf[y, gx] = (*col, 255)
 
-    if closed is not None:
+    if closed:
         for lx in range(1, ew - 1):
-            t = (lx - 8.5) / 8.0
-            if closed == "gentle":
-                cy = 10 + int(round(1.8 * (1.0 - t * t)))
-                if 3 <= lx <= ew - 4:
-                    px(lx, cy - 3, lid_crease)
-                px(lx, cy, lash)
-                px(lx, cy + 1, lash)
-                if lx <= 2:
-                    px(lx, cy, lash)
-                    px(0, cy + 1, lash_soft)
-            elif closed == "happy_arc":
-                cy = 10 - int(round(2.2 * (1.0 - t * t)))
-                px(lx, cy, lash)
-                px(lx, cy + 1, lash)
+            t = (lx - 9.5) / 9.0
+            cy = 11 + int(round(1.8 * (1.0 - t * t)))
+            if 3 <= lx <= ew - 4:
+                px(lx, cy - 3, lid_crease)
+            px(lx, cy, lash)
+            px(lx, cy + 1, lash)
+        px(0, 12, lash_soft)
         return
 
-    # Subtle eyelid crease for relaxed/half-lidded expressions
-    for lx in range(3, ew - 3):
-        cy = top_y - 2 + (1 if lx < 5 else 0)
-        if cy >= 0 and lid_skin_top > 0:
-            px(lx, cy, lid_crease)
-
-    if lid_skin_top > 0:
-        for lx in range(2, ew - 1):
-            for y in range(max(0, top_y - lid_skin_top), top_y):
+    # Keep the 31-texel pupil spacing. A level lower edge and short outer
+    # return leave the warm white beside (not below) the coloured column.
+    ix0 = 8 + (iris_shift_x if is_right_char else -iris_shift_x)
+    ix1 = ix0 + iris_w
+    for lx in range(ew):
+        frac = lx / (ew - 1)
+        yt = top_y + round(outer_droop * (1 - frac) ** 2 + inner_droop * frac)
+        yb = bot_y - round(lower_lift * (1 - (2 * frac - 1) ** 2))
+        if 2 <= lx < ew - 1:
+            for y in range(yt - lid_skin_top, yt):
                 px(lx, y, lid_skin)
-
-    # Eye opening (lx=0 outer, lx=17 inner); subtle calm slightly-soft outer corner
-    for lx in range(0, ew):
-        frac = lx / (ew - 1.0)
-        yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-        yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
         if lx == 0:
-            # Soft calm outer lash flick (1px lower than Ember's sharp wing)
-            for y in range(yt + 1, min(yt + lash_h + 1, yb)):
-                px(lx, y, lash)
-            continue
-        if lx in (1, 2):
-            wrap_end = min(yb - 1, yt + lash_h + (5 if lx == 1 else 6))
-            for y in range(yt + (1 if lx == 1 else 0), wrap_end):
-                px(lx, y, lash)
-            if lx == 2:
-                for y in range(wrap_end, yb):
-                    px(lx, y, sclera_sh if y == wrap_end else sclera)
-            continue
-        if lx == ew - 1:
-            for y in range(yt + 1, min(yt + lash_h, yb)):
+            for y in range(yt, yt + lash_h):
                 px(lx, y, lash_soft)
             continue
-
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        for y in range(yt, min(yt + lh, yb)):
+        if lx == ew - 1:
+            for y in range(yt + 1, yt + lash_h):
+                px(lx, y, lash)
+            continue
+        open_top = yt + lash_h
+        for y in range(yt, min(yb, open_top)):
             px(lx, y, lash)
-
-        open_top = yt + lh
         for y in range(open_top, yb):
-            px(lx, y, sclera_sh if (y - open_top) < 2 else sclera)
-
-    # Bright clear cyan-teal iris (slightly more toward inner-center like lyra_head.png, not cross-eyed)
-    ix0 = 6 + (iris_shift_x if is_right_char else -iris_shift_x)
-    ix1 = ix0 + iris_w
-    for lx in range(max(3, ix0), min(ew - 1, ix1)):
-        frac = lx / (ew - 1.0)
-        yt = top_y + int(round(outer_droop * (1.0 - frac) + inner_droop * frac))
-        yb = bot_y - int(round(lower_lift * (1.0 - (2.0 * frac - 1.0) ** 2)))
-        lh = lash_h if lx < ew - 2 else max(2, lash_h - 1)
-        open_top = yt + lh
-        open_h = max(1, yb - open_top)
-        for y in range(open_top, yb):
-            vf = (y - open_top - iris_shift_y) / max(1.0, float(open_h))
-            if vf < 0.0:
+            if lx <= 3 and y < open_top + 4:
+                px(lx, y, lash)
                 continue
-            is_edge = (lx == ix0 or lx == ix1 - 1)
-            is_center = (ix0 + 2 <= lx <= ix1 - 3)
-            if vf < 0.24:
-                col = iris_pupil if is_center else iris_top
-            elif vf < 0.46:
-                col = iris_top if is_edge else (iris_pupil if (is_center and vf < 0.34) else iris_mid)
-            else:
-                col = iris_rim if is_edge else (iris_glow if (is_center and vf > 0.60) else iris_bright)
+            row = y - open_top
+            col = sclera_sh if row < 2 else sclera
+            if ix0 <= lx < ix1 and row >= iris_shift_y:
+                v = (row - iris_shift_y) / (yb - open_top)
+                # Large connected facets, dark towards the lash. The narrow
+                # offset streak runs through the lower half of each iris.
+                depth = 1 if v < 0.32 else (2 if v < 0.47 else (4 if v < 0.80 else 5))
+                if lx in (ix0, ix1 - 1) or (v < 0.3 and ix0 + 2 <= lx < ix1 - 2):
+                    depth -= 1
+                elif v >= 0.47 and 2 <= lx - ix0 <= 4:
+                    depth += 1
+                col = iris[depth]
             px(lx, y, col)
 
     if glint:
@@ -369,47 +330,32 @@ def _draw_single_eye(
 def _paint_eyes_sprite(name: str) -> np.ndarray:
     w, h = EYE_SPRITE_PX
     buf = np.zeros((h, w, 4), dtype=np.uint8)
-    rx0, lx0 = 2, 36
-    if name == "eyes_closed":
-        _draw_single_eye(buf, rx0, True, 4, 16, closed="gentle")
-        _draw_single_eye(buf, lx0, False, 4, 16, closed="gentle")
-    elif name == "blink_half":
-        _draw_single_eye(buf, rx0, True, 9, 16, lash_h=3, lid_skin_top=5)
-        _draw_single_eye(buf, lx0, False, 9, 16, lash_h=3, lid_skin_top=5)
-    elif name == "neutral":
-        # Serene, slightly more relaxed upper lid than Ember
-        _draw_single_eye(buf, rx0, True, 4, 16, lash_h=3, outer_droop=1, lid_skin_top=1)
-        _draw_single_eye(buf, lx0, False, 4, 16, lash_h=3, outer_droop=1, lid_skin_top=1)
-    elif name == "gentle_smile":
-        # Matches lyra_head.png: bright clear cyan-teal, calm relaxed soft outer corner
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=3, outer_droop=1, lower_lift=1)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=3, outer_droop=1, lower_lift=1)
-    elif name == "happy":
-        _draw_single_eye(buf, rx0, True, 3, 16, lash_h=4, lower_lift=2, glint=True)
-        _draw_single_eye(buf, lx0, False, 3, 16, lash_h=4, lower_lift=2, glint=True)
-    elif name == "curious":
-        # Playfully asymmetric! Right eye slightly wider, left gently relaxed, subtle sideward gaze
-        _draw_single_eye(buf, rx0, True, 2, 16, lash_h=3, iris_shift_x=1, glint=True)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, outer_droop=1, iris_shift_x=1, lid_skin_top=2)
-    elif name == "concerned":
-        _draw_single_eye(buf, rx0, True, 4, 16, lash_h=3, outer_droop=2, iris_w=7, iris_shift_x=1)
-        _draw_single_eye(buf, lx0, False, 4, 16, lash_h=3, outer_droop=2, iris_w=7, iris_shift_x=-1)
-    elif name == "surprised":
-        _draw_single_eye(buf, rx0, True, 1, 16, lash_h=3, iris_w=7, iris_shift_x=1, iris_shift_y=1, glint=True)
-        _draw_single_eye(buf, lx0, False, 1, 16, lash_h=3, iris_w=7, iris_shift_x=-1, iris_shift_y=1, glint=True)
-    elif name == "sad":
-        _draw_single_eye(buf, rx0, True, 5, 16, lash_h=3, outer_droop=3, lid_skin_top=2, iris_shift_y=1)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, outer_droop=3, lid_skin_top=2, iris_shift_y=1)
-    elif name == "annoyed":
-        # Mildly unimpressed / half-lidded (distinct from Ember's sharp glare)
-        _draw_single_eye(buf, rx0, True, 6, 16, lash_h=3, inner_droop=1, lid_skin_top=3)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, inner_droop=1, lid_skin_top=2)
-    elif name == "serious":
-        # Calm, steady, unreadable (level slightly-narrowed gaze, not angry)
-        _draw_single_eye(buf, rx0, True, 5, 16, lash_h=3, inner_droop=1, lid_skin_top=2, iris_w=8)
-        _draw_single_eye(buf, lx0, False, 5, 16, lash_h=3, inner_droop=1, lid_skin_top=2, iris_w=8)
-    else:
-        raise ValueError(f"Unknown eye sprite: {name}")
+    for x, right in ((0, True), (36, False)):
+        if name == "eyes_closed":
+            _draw_single_eye(buf, x, right, 4, 19, closed=True)
+        elif name == "blink_half":
+            _draw_single_eye(buf, x, right, 11, 19, lid_skin_top=7)
+        elif name == "neutral":
+            _draw_single_eye(buf, x, right, 4, 19, lash_h=4, outer_droop=1, lid_skin_top=1)
+        elif name == "gentle_smile":
+            _draw_single_eye(buf, x, right, 2, 19, lash_h=4, outer_droop=1)
+        elif name == "happy":
+            _draw_single_eye(buf, x, right, 3, 19, lash_h=4, lower_lift=2, glint=True)
+        elif name == "curious":
+            _draw_single_eye(buf, x, right, 2 if right else 5, 19, lash_h=4, iris_shift_x=1,
+                             glint=right, outer_droop=0 if right else 1, lid_skin_top=0 if right else 2)
+        elif name == "concerned":
+            _draw_single_eye(buf, x, right, 5, 19, outer_droop=2, iris_w=7, iris_shift_x=1 if right else -1)
+        elif name == "surprised":
+            _draw_single_eye(buf, x, right, 1, 19, iris_w=7, iris_shift_x=1 if right else -1, iris_shift_y=1, glint=True)
+        elif name == "sad":
+            _draw_single_eye(buf, x, right, 5, 19, outer_droop=3, lid_skin_top=2, iris_shift_y=1)
+        elif name == "annoyed":
+            _draw_single_eye(buf, x, right, 8 if right else 7, 19, inner_droop=1, lid_skin_top=3 if right else 2)
+        elif name == "serious":
+            _draw_single_eye(buf, x, right, 6, 19, lash_h=4, inner_droop=1, lid_skin_top=2, iris_w=8)
+        else:
+            raise ValueError(f"Unknown eye sprite: {name}")
     return buf
 
 
@@ -432,9 +378,9 @@ def _paint_mouth_sprite(name: str) -> np.ndarray:
             "............................",
             "............................",
             "............................",
-            ".........M........M.........",
+            "..................M.........",
             ".........MM......MM.........",
-            "..........MMMMMMMM..........",
+            "..........SMMMMMMS..........",
             "............LLLL............",
             "............................",
             "............................",
@@ -625,7 +571,7 @@ def _paint_constellation_r(buf: np.ndarray) -> None:
     def pt(uf: float, vf: float) -> tuple[int, int]:
         return (int(round(uf * (w - 1))), int(round(vf * (h - 1))))
 
-    # Upper 5-node Y-hook constellation (bright crisp gold lines & 2x2 glowing star nodes!)
+    # Upper five-node Y-hook constellation.
     u0, u1, u2, u3, u4 = pt(0.64, 0.16), pt(0.58, 0.23), pt(0.22, 0.29), pt(0.76, 0.32), pt(0.52, 0.39)
     for a, b in ((u0, u1), (u1, u2), (u1, u3), (u3, u4)):
         _draw_line(buf, a[0], a[1], b[0], b[1], g[2])
@@ -635,8 +581,9 @@ def _paint_constellation_r(buf: np.ndarray) -> None:
     # Middle 4-point sparkle star + tiny companion node
     ms, mn = pt(0.28, 0.50), pt(0.54, 0.51)
     _draw_line(buf, ms[0], ms[1], mn[0], mn[1], g[2])
-    _draw_sparkle(buf, ms[0], ms[1], rx=2, ry=3)
-    _draw_star_node(buf, mn[0], mn[1], big=True)
+    _draw_star_node(buf, ms[0], ms[1], big=True)
+    _draw_sparkle(buf, ms[0], ms[1], rx=4, ry=5)
+    _draw_star_node(buf, mn[0], mn[1])
 
     # Lower 4-node zig-zag constellation
     l0, l1, l2, l3 = pt(0.74, 0.58), pt(0.68, 0.68), pt(0.36, 0.71), pt(0.18, 0.77)
@@ -659,7 +606,7 @@ def _paint_constellation_subtle(buf: np.ndarray, variant: str) -> None:
         _draw_line(buf, a[0], a[1], b[0], b[1], g[1])
         _draw_line(buf, b[0], b[1], c[0], c[1], g[1])
         for n in (a, b, c):
-            _draw_star_node(buf, n[0], n[1], big=True)
+            _draw_star_node(buf, n[0], n[1])
         sp = pt(0.62, 0.64)
         _draw_sparkle(buf, sp[0], sp[1], rx=2, ry=3)
     elif variant == "back_up":
@@ -781,7 +728,7 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         # Keep brim strips free of dark per-box borders so the merged voxel-circle reads seamlessly!
         is_brim = c.name.startswith("hat_brim_")
         return _paint_blocky_clusters(
-            w, h, r, seed, 3, 3, 0.52 + bias * 1.2 + fo, 0.34,
+            w, h, r, seed, 3, 3, 0.54 + bias * 1.2 + fo, 0.28,
             edge_hi=0.0 if is_brim else 0.12,
             edge_lo=0.0 if is_brim else 0.12,
             stagger=False,
@@ -794,7 +741,7 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
 
     if mat == "cloak_teal":
         r = RAMPS["cloak_teal"]
-        return _paint_blocky_clusters(w, h, r, seed, 3, 3, 0.60 + bias, 0.46, edge_lo=0.08, v_grad=-0.10)
+        return _paint_blocky_clusters(w, h, r, seed, 3, 3, 0.60 + bias, 0.31, edge_lo=0.08, v_grad=-0.10)
 
     if mat in ("cloak", "cloak_dark"):
         r = RAMPS[mat]
@@ -807,7 +754,7 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
         cw = max(3, int(round(0.75 * ppu_x)))
         ch = max(3, int(round(0.75 * ppu_y)))
         out = _paint_blocky_clusters(
-            w, h, r, seed, cw, ch, 0.50 + bias * 1.25 + fo, 0.38,
+            w, h, r, seed, cw, ch, 0.50 + bias * 1.25 + fo, 0.32,
             edge_hi=0.10, edge_lo=0.10,
         )
         if tag == "cape_gold_edge" and h >= 3:
@@ -857,6 +804,20 @@ def _paint_face_tile(c, fn: str, w: int, h: int) -> np.ndarray:
             _fill_rgba(out, 0, h - 1, w, h, r[0])
             _fill_rgba(out, 0, 0, 1, h, r[1])
             _fill_rgba(out, w - 1, 0, w, h, r[1])
+        return out
+
+    if mat == "gold_star" and fn == "north":
+        # The central diamond is rotated 45 degrees, the rays are not.
+        out = np.empty((h, w, 4), dtype=np.uint8)
+        for y in range(h):
+            for x in range(w):
+                dx, dy = 2 * x + 1 - w, 2 * y + 1 - h
+                bright = (dx < 0) != (dy < 0)
+                if tag == "star_facets":
+                    bright = bright != (abs(dx) > abs(dy))
+                elif h > w:
+                    bright = not bright
+                out[y, x] = (*RAMPS[mat][4 if bright else 1], 255)
         return out
 
     if mat in ("brass", "gold_star", "gold_trim"):

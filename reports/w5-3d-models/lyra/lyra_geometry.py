@@ -60,7 +60,7 @@ EXPRESSION_NAMES = (
     "eyes_closed",
 )
 
-EYE_SPRITE_PX = (56, 18)
+EYE_SPRITE_PX = (56, 21)
 MOUTH_SPRITE_PX = (28, 12)
 FACE_BASE_PX = (48, 48)
 
@@ -144,30 +144,24 @@ def _add_four_point_star(
     stage: str = "detail",
 ) -> None:
     """Builds a crisp, faceted 3D 4-point gold star with >=0.02u distinct Z planes (zero z-fight)."""
-    core = min(w_span, h_span) * 0.37
+    core = min(w_span, h_span) * 0.42
     _add_frame_box_c(mb, f"{prefix}_core", bone, center, rot, (0.0, 0.0, 0.0),
-                     (core, core, 0.49), (0.0, 0.0, 45.0), mat="gold_star", shade_bias=0.08, stage=stage)
+                     (core, core, 0.49), (0.0, 0.0, 45.0), mat="gold_star",
+                     face_px={"north": (16, 16)}, face_tags={"north": "star_facets"}, stage=stage)
     _add_frame_box_c(mb, f"{prefix}_crest", bone, center, rot, (0.0, 0.0, -0.155),
-                     (core * 0.56, core * 0.56, 0.27), (0.0, 0.0, 45.0), mat="gold_star", shade_bias=0.18, stage=stage)
-    # Slender tapered vertical & horizontal spires: symmetric around z=0 with 0.04u depth steps (0.02u/side)
-    _add_frame_box_c(mb, f"{prefix}_v_base", bone, center, rot, (0.0, 0.0, 0.0),
-                     (max(0.38, w_span * 0.24), h_span * 0.54, 0.45), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.04, stage=stage)
-    _add_frame_box_c(mb, f"{prefix}_h_base", bone, center, rot, (0.0, 0.0, 0.0),
-                     (w_span * 0.54, max(0.36, h_span * 0.22), 0.41), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.02, stage=stage)
-    _add_frame_box_c(mb, f"{prefix}_v_mid", bone, center, rot, (0.0, 0.0, 0.0),
-                     (max(0.30, w_span * 0.16), h_span * 0.78, 0.37), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.10, stage=stage)
-    _add_frame_box_c(mb, f"{prefix}_h_mid", bone, center, rot, (0.0, 0.0, 0.0),
-                     (w_span * 0.78, max(0.29, h_span * 0.15), 0.33), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.07, stage=stage)
-    _add_frame_box_c(mb, f"{prefix}_v_tip", bone, center, rot, (0.0, 0.0, 0.0),
-                     (0.25, h_span, 0.29), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.14, stage=stage)
-    _add_frame_box_c(mb, f"{prefix}_h_tip", bone, center, rot, (0.0, 0.0, 0.0),
-                     (w_span, 0.25, 0.25), (0.0, 0.0, 0.0),
-                     mat="gold_star", shade_bias=0.12, stage=stage)
+                     (core * 0.64, core * 0.64, 0.27), (0.0, 0.0, 45.0), mat="gold_star",
+                     face_px={"north": (12, 12)}, face_tags={"north": "star_facets"}, stage=stage)
+    # Receding spires carry the bevel out to all four points.
+    for suffix, length, width, depth in (("base", 0.60, 0.28, 0.45),
+                                         ("mid", 0.80, 0.19, 0.37),
+                                         ("tip", 1.00, 0.10, 0.29)):
+        thickness = max(0.25, w_span * width)
+        _add_frame_box_c(mb, f"{prefix}_v_{suffix}", bone, center, rot, (0.0, 0.0, 0.0),
+                         (thickness, h_span * length, depth), mat="gold_star",
+                         face_px={"north": (4, 12)}, stage=stage)
+        _add_frame_box_c(mb, f"{prefix}_h_{suffix}", bone, center, rot, (0.0, 0.0, 0.0),
+                         (w_span * length, thickness, depth - 0.04), mat="gold_star",
+                         face_px={"north": (12, 4)}, stage=stage)
 
 
 def _add_oct_prism(
@@ -313,122 +307,76 @@ def _build_head_and_face(mb: ModelBuilder) -> None:
     # Soft, calm 3D slate-lavender-grey eyebrows (more level/relaxed than Ember's)
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         bn = f"brow_{side}"
-        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.16, 27.14, -2.56), (1.04, 0.32, 0.26),
+        mb.add_box_c(f"brow_{side}_in", bn, (sgn * 1.22, 27.40, -2.56), (1.02, 0.36, 0.26),
                      rot=(0.0, 0.0, sgn * 2.0), mat="brow", no_shadow=True, stage="detail")
-        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 1.92, 27.15, -2.54), (0.64, 0.26, 0.25),
+        mb.add_box_c(f"brow_{side}_out", bn, (sgn * 1.94, 27.38, -2.54), (0.62, 0.30, 0.25),
                      rot=(0.0, 0.0, -sgn * 4.5), mat="brow", no_shadow=True, stage="detail")
 
     # UV-switched cutout expression planes (0.06u proud of head_core.north -> zero z-fight)
     mb.add_plane_north(
         "face_eyes", "face_expr",
-        -2.68, 25.10, 2.68, 26.82, -2.62,
+        -2.68, 25.05, 2.68, 27.10, -2.62,
         px=EYE_SPRITE_PX, uv_slot="eyes", tag="eyes:gentle_smile", stage="detail",
     )
     mb.add_plane_north(
         "face_mouth", "face_expr",
-        -1.26, 24.02, 1.26, 25.06, -2.62,
+        -1.20, 24.12, 1.20, 25.04, -2.62,
         px=MOUTH_SPRITE_PX, uv_slot="mouth", tag="mouth:gentle_smile", stage="detail",
     )
 
 
 def _build_scholar_hat(mb: ModelBuilder) -> None:
-    """Modular tilted bent-tip scholar hat with stepped-voxel curved brim, leather band, and star clasp."""
+    """Broad fabric brim and a folded, articulated scholar's cap."""
     ho, hr = HAT_ORIGIN, HAT_ROT
     brim_fm = {"down": "hat_under", "up": "hat_hi"}
 
-    # --- 1. Wide stepped-voxel curved brim (disjoint 1.0u-cell ring in hat-local XZ, zero z-fight!) ---
-    # Cell (ix, iz) covers [ix, ix+1] x [iz, iz+1] for ix, iz in -7..6 (span -7.0..+7.0 = 14.0u).
-    # Slightly elliptical (rx=7.15, rz=6.75) with a gentle arched dome: higher front-center,
-    # gracefully drooping outer-right, outer-left, and rear rim.
-    # Quantized Y-steps merge adjacent X cells into crisp stepped-voxel bars (~40 cubes).
-    def _brim_step(ix: int, iz: int) -> int | None:
-        cx, cz = ix + 0.5, iz + 0.5
-        # Leave inner cavity open where the head & octagonal cone sit
-        if abs(cx) < 2.6 and abs(cz) < 2.6:
-            return None
-        rn = math.hypot(cx / 7.05, cz / 6.65)
-        if rn > 1.0:
-            return None
-        # Smooth arched dome: crisp lifted front-center, lush drooping outer wings (lyra_head.png!)
-        r = math.hypot(cx, cz)
-        droop = -0.18 * max(0.0, r - 3.6) ** 1.45
-        front_arch = 0.34 * max(0.0, -cz / 6.4) * max(0.0, 1.0 - (cx / 5.2) ** 2)
-        side_dip = -0.44 * max(0.0, (abs(cx) - 3.8) / 2.9)
-        y = droop + front_arch + side_dip
-        return int(round(y / 0.30))
+    # Broad chords replace concentric voxel stairs. The seat of the crown
+    # stays flat; the outermost panels slope gently and lap inside the felt.
+    _add_local_box(mb, "hat_brim_seat", "scholar_hat", ho, hr,
+                   (-4.16, -0.42, -5.72), (4.16, 0.36, 5.61),
+                   mat="hat", face_mats=brim_fm, stage="blockout")
+    _add_local_box(mb, "hat_brim_front", "scholar_hat", ho, hr,
+                   (-2.24, -0.42, -6.39), (2.24, 0.36, -5.72),
+                   mat="hat", face_mats=brim_fm, stage="blockout")
+    _add_frame_box_c(mb, "hat_brim_back", "scholar_hat", ho, hr,
+                     (0, -0.16, 5.92), (4.62, 0.78, 0.95), (19, 0, 0),
+                     mat="hat", face_mats=brim_fm, stage="blockout")
+    for side, sign in (("r", 1), ("l", -1)):
+        for i, (x, drop, width, depth, slope) in enumerate((
+            (4.77, 0.10, 1.54, 9.64, 6),
+            (5.91, 0.27, 1.12, 7.55, 11),
+            (6.70, 0.46, 0.91, 5.35, 16),
+        )):
+            _add_frame_box_c(mb, f"hat_brim_{side}_{i}", "scholar_hat", ho, hr,
+                             (sign * x, -drop, -0.05), (width, 0.78, depth),
+                             (1, 0, -sign * slope), mat="hat", face_mats=brim_fm, stage="blockout")
 
-    # Merge contiguous same-step X runs per iz row, then merge identical (x0, x1, step) across iz.
-    runs: list[tuple[int, int, int, int, int]] = []  # (x0, x1, z0, z1, step)
-    for iz in range(-7, 7):
-        ix = -7
-        while ix < 7:
-            st = _brim_step(ix, iz)
-            if st is None:
-                ix += 1
-                continue
-            jx = ix + 1
-            while jx < 7 and _brim_step(jx, iz) == st:
-                jx += 1
-            merged = False
-            for k in range(len(runs) - 1, -1, -1):
-                rx0, rx1, rz0, rz1, rst = runs[k]
-                if rz1 == iz and rx0 == ix and rx1 == jx and rst == st:
-                    runs[k] = (rx0, rx1, rz0, iz + 1, rst)
-                    merged = True
-                    break
-            if not merged:
-                runs.append((ix, jx, iz, iz + 1, st))
-            ix = jx
-
-    for idx, (x0, x1, z0, z1, st) in enumerate(runs):
-        y_top = 0.36 + st * 0.30
-        y_bot = y_top - 0.68
-        sx0, sx1 = x0 * HAT_BRIM_SX, x1 * HAT_BRIM_SX
-        sz0, sz1 = z0 * HAT_BRIM_SZ, z1 * HAT_BRIM_SZ
-        is_outer = (abs(x0) >= 6 or abs(x1) >= 6 or abs(z0) >= 6 or abs(z1) >= 6)
-        _add_local_box(
-            mb, f"hat_brim_{idx:02d}", "scholar_hat", ho, hr,
-            (sx0, y_bot, sz0), (sx1, y_top, sz1),
-            mat="hat", face_mats=brim_fm,
-            face_ppu={"down": 3.0, "up": 3.5},
-            shade_bias=0.04 if st >= 0 else (-0.05 if is_outer else -0.02),
-            stage="blockout",
-        )
-
-    # --- 2. True convex octagonal tapered cone (smooth, zero 45-deg spikes, houses full hair crown!) ---
+    # The crown stays inside the unbroken band. Offset the upper folds
+    # towards the trailing side, with the long ridge nearly level in world space.
     _add_oct_prism(mb, "hat_cone_0", "scholar_hat", ho, hr, -0.04, -0.22, 1.64, -0.04, 3.88, 3.84, "blockout", -0.03)
-    _add_oct_prism(mb, "hat_cone_1", "scholar_hat", ho, hr, 0.04, 1.38, 2.52, 0.02, 3.42, 3.38, "blockout", 0.01)
-    _add_oct_prism(mb, "hat_cone_2", "scholar_hat", ho, hr, 0.24, 2.34, 3.38, 0.12, 2.86, 2.82, "blockout", 0.04)
-    _add_oct_prism(mb, "hat_cone_3", "scholar_hat", ho, hr, 0.66, 3.18, 4.10, 0.28, 2.26, 2.22, "blockout", 0.07)
-
-    # Smooth curving upper-cone elbow leaning toward char-right-rear (+X, +Z), peak ~34.05u!
-    _add_frame_box_c(mb, "hat_cone_4", "scholar_hat", ho, hr,
-                     (1.16, 4.12, 0.42), (3.18, 1.24, 3.08), (-6.0, 0.0, -20.0),
-                     mat="hat_hi", shade_bias=0.04, stage="blockout")
-    _add_frame_box_c(mb, "hat_cone_4b", "scholar_hat", ho, hr,
-                     (1.16, 4.12, 0.42), (3.42, 1.14, 1.68), (-6.0, 0.0, -20.0),
-                     mat="hat", shade_bias=0.05, stage="detail")
-    _add_frame_box_c(mb, "hat_cone_5", "scholar_hat", ho, hr,
-                     (1.96, 4.62, 0.62), (2.52, 1.22, 2.36), (-10.0, 8.0, -42.0),
-                     mat="hat_hi", shade_bias=0.08, stage="blockout")
-    # Crisp folded ridge crest on top of the bend (matches lyra_head.png!)
+    _add_oct_prism(mb, "hat_cone_1", "scholar_hat", ho, hr, 0.04, 1.38, 2.57, 0.02, 3.54, 3.50, "blockout", 0.01)
+    _add_oct_prism(mb, "hat_cone_2", "scholar_hat", ho, hr, 0.30, 2.32, 3.49, 0.10, 2.88, 2.84, "blockout", 0.05)
+    _add_oct_prism(mb, "hat_cone_3", "scholar_hat", ho, hr, 0.76, 3.16, 4.22, 0.24, 2.27, 2.25, "blockout", 0.07)
+    _add_frame_box_c(mb, "hat_cone_fold", "scholar_hat", ho, hr,
+                     (1.36, 4.24, 0.30), (3.76, 1.76, 3.58), (-9, 0, 19),
+                     mat="hat", face_mats={"up": "hat_hi"}, shade_bias=0.08, stage="blockout")
     _add_frame_box_c(mb, "hat_cone_ridge", "scholar_hat", ho, hr,
-                     (2.68, 4.82, 0.80), (1.92, 1.12, 1.88), (-12.0, 12.0, -68.0),
-                     mat="hat_hi", shade_bias=0.10, stage="detail")
+                     (2.15, 5.01, 0.34), (3.32, 1.67, 2.59), (-12, 0, 12),
+                     mat="hat_hi", face_mats={"down": "hat_under"}, shade_bias=0.04, stage="blockout")
 
-    # --- 3. Articulated bent, drooping S-curved hat tip (hat_tip bone, curves down toward +X, +Z) ---
+    # One broad turnover, a hanging panel, then a short turned-out end.
     tip_segs = [
-        ("hat_tip_0", (3.32, 4.56, 0.98), (1.66, 1.48, 1.66), (-10.0, 12.0, 28.0), "blockout", 0.04),
-        ("hat_tip_1", (4.02, 3.74, 1.18), (1.36, 1.50, 1.38), (-8.0, 14.0, 34.0), "blockout", -0.02),
-        ("hat_tip_2", (4.50, 2.82, 1.36), (1.12, 1.30, 1.14), (-6.0, 12.0, 16.0), "detail", -0.06),
-        ("hat_tip_3", (5.04, 2.28, 1.48), (0.92, 1.14, 0.94), (-4.0, 10.0, 62.0), "detail", 0.0),
-        ("hat_tip_4", (5.56, 1.80, 1.56), (0.76, 1.06, 0.78), (-4.0, 8.0, 18.0), "detail", 0.04),
+        ("hat_tip_0", (3.51, 5.23, 0.44), (2.06, 1.72, 2.20), (-12, 0, 7), 0.07),
+        ("hat_tip_1", (4.29, 4.32, 0.55), (1.17, 2.98, 1.64), (-7, 4, 27), -0.02),
+        ("hat_tip_2", (5.25, 3.31, 0.63), (1.98, 0.96, 1.16), (-6, 0, -1), 0.01),
+        ("hat_tip_3", (5.94, 2.79, 0.71), (0.90, 1.58, 1.01), (-4, 0, 17), 0.04),
     ]
-    for nm, lc, sz, lr, stg, bias in tip_segs:
+    for nm, lc, sz, lr, bias in tip_segs:
         _add_frame_box_c(mb, nm, "hat_tip", ho, hr, lc, sz, lr,
-                         mat="hat", face_mats={"down": "hat_under"}, shade_bias=bias, stage=stg)
+                         mat="hat", face_mats={"down": "hat_under", "up": "hat_hi"},
+                         shade_bias=bias, stage="blockout")
 
-    # --- 4. Smooth 8-sided dark plum-brown leather hatband (true convex octagon, zero z-fight!) ---
+    # A dark leather band wraps the base of the cap.
     bcx, bcz, b_rad = -0.04, -0.04, 3.95
     side_len = 2.0 * (b_rad + 0.14) * 0.422
     for k in range(8):
@@ -448,17 +396,16 @@ def _build_scholar_hat(mb: ModelBuilder) -> None:
                      (bcx, 0.90, bcz + b_rad + 0.12), (0.72, 1.24, 0.26), (0.0, 0.0, 0.0),
                      mat="leather_dark", stage="detail")
 
-    # --- 5. Modular front-right 4-point gold star ornament vs plain brass buckle ---
-    # Mounted cleanly proud on the front-right octagonal facet so all 4 points clear the brim!
-    star_ang = math.radians(144.0)
-    sr = b_rad + 0.30
-    star_pos = _local_pt(ho, hr, (bcx + sr * math.sin(star_ang), 1.24, bcz + sr * math.cos(star_ang)))
-    star_rot = _compose_rot(hr, (10.0, -34.0, -4.0))
-    _add_four_point_star(mb, "hat_star", "hat_star_clasp", star_pos, star_rot, 2.30, 2.52, stage="detail")
+    # Both fasteners share the same angled panel above the brim.
+    star_ang = math.radians(142.0)
+    sr = b_rad + 0.29
+    star_pos = _local_pt(ho, hr, (bcx + sr * math.sin(star_ang), 1.86, bcz + sr * math.cos(star_ang)))
+    star_rot = _compose_rot(hr, (-2.0, -32.0, 5.0))
+    _add_four_point_star(mb, "hat_star", "hat_star_clasp", star_pos, star_rot, 2.52, 2.76, stage="detail")
 
     bk_ang = math.radians(135.0)
     bkr = b_rad + 0.18
-    bk_pos = _local_pt(ho, hr, (bcx + bkr * math.sin(bk_ang), 0.92, bcz + bkr * math.cos(bk_ang)))
+    bk_pos = _local_pt(ho, hr, (bcx + bkr * math.sin(bk_ang), 1.35, bcz + bkr * math.cos(bk_ang)))
     bk_rot = _compose_rot(hr, (0.0, -45.0, 0.0))
     mb.add_hollow_buckle("hat_buckle_plain", "hat_plain_buckle", bk_pos,
                          1.52, 1.40, 0.34, 0.28, rot=bk_rot, mat="brass", prong=True, stage="detail")
@@ -471,7 +418,7 @@ def _build_hair(mb: ModelBuilder) -> None:
     # x in [-2.6, +2.6], z in [-2.4, +2.5], peaking cleanly at Y ~= 31.45u (1.843 b at 0.9375F).
     mb.add_cube("hair_cap_top", "hair_base", (-2.84, 28.95, -2.60), (2.84, 29.72, 2.58),
                 mat="hair", shade_bias=0.0, stage="blockout")
-    mb.add_cube("hair_cap_dome", "hair_base", (-2.05, 29.62, -1.78), (2.15, 30.78, 1.98),
+    mb.add_cube("hair_cap_dome", "hair_base", (-2.05, 29.62, -1.70), (2.15, 30.52, 1.71),
                 mat="hair", shade_bias=0.05, stage="blockout")
     mb.add_cube("hair_cap_back", "hair_base", (-2.92, 23.60, 0.72), (2.92, 29.15, 2.94),
                 mat="hair", shade_bias=-0.08, stage="blockout")
@@ -485,311 +432,129 @@ def _build_hair(mb: ModelBuilder) -> None:
     mb.add_box_c("hair_line_front", "hair_base", (0.0, 29.16, -2.36), (5.36, 0.88, 0.76),
                  rot=(16.0, 0.0, 0.0), mat="hair", shade_bias=0.0, stage="blockout")
 
-    # Sculpted softly-parted wavy crown ribbons (pretty rounded dome when HAT OFF, 100% inside cone when HAT ON!)
-    crown_slabs = [
-        ("crown_part_r", (0.92, 30.80, 0.14), (1.56, 0.76, 2.95), (-4.0, 4.0, -16.0), "hair_hi", 0.08),
-        ("crown_part_l", (-0.82, 30.76, 0.14), (1.52, 0.74, 2.85), (-4.0, -4.0, 16.0), "hair_hi", 0.09),
-        ("crown_crest_c", (0.14, 31.02, 0.34), (1.38, 0.66, 2.40), (-6.0, 2.0, -3.0), "hair_hi", 0.12),
-        ("crown_mid_r", (1.92, 30.18, 0.14), (1.38, 0.92, 3.25), (-4.0, 4.0, -30.0), "hair", 0.05),
-        ("crown_mid_l", (-1.86, 30.16, 0.14), (1.34, 0.90, 3.18), (-4.0, -4.0, 30.0), "hair", 0.05),
-        # Vertical side-crown slabs: Rz(+deg) tilts +X top INWARD; Rz(-deg) tilts -X top INWARD!
-        ("crown_low_r", (2.68, 28.92, 0.12), (0.96, 1.98, 3.92), (-3.0, 2.0, 14.0), "hair", 0.02),
-        ("crown_low_l", (-2.66, 28.96, 0.12), (0.96, 1.98, 3.92), (-3.0, -2.0, -14.0), "hair", 0.02),
-        ("crown_front_r", (1.18, 29.86, -1.70), (1.64, 0.86, 1.54), (30.0, -6.0, -12.0), "hair_hi", 0.06),
-        ("crown_front_l", (-1.16, 29.86, -1.70), (1.64, 0.86, 1.54), (30.0, 6.0, 12.0), "hair_hi", 0.06),
-        ("crown_front_c", (0.04, 30.16, -1.76), (1.42, 0.88, 1.72), (28.0, 0.0, -2.0), "hair_hi", 0.10),
-        ("crown_fc_r", (2.18, 29.32, -1.86), (1.18, 0.92, 1.32), (22.0, -20.0, -26.0), "hair", 0.04),
-        ("crown_fc_l", (-2.16, 29.34, -1.86), (1.18, 0.92, 1.32), (22.0, 20.0, 26.0), "hair", 0.04),
-        ("crown_back_r", (1.28, 30.10, 1.82), (1.72, 1.12, 1.56), (-32.0, 8.0, -14.0), "hair", 0.05),
-        ("crown_back_l", (-1.24, 30.10, 1.80), (1.70, 1.12, 1.54), (-32.0, -8.0, 14.0), "hair", 0.05),
-        ("crown_back_c", (0.02, 30.30, 1.92), (1.56, 1.08, 1.56), (-34.0, 0.0, 2.0), "hair_hi", 0.07),
-        # Upper-back & upper-corner smooth skull-hugging ribbons (no dark square corners!)
-        ("crown_ub_r", (1.62, 28.38, 2.58), (1.92, 2.35, 0.94), (-10.0, 14.0, 6.0), "hair", 0.02),
-        ("crown_ub_c", (0.0, 28.52, 2.78), (2.18, 2.42, 0.96), (-10.0, 0.0, 0.0), "hair", 0.04),
-        ("crown_ub_l", (-1.62, 28.42, 2.58), (1.92, 2.35, 0.94), (-10.0, -14.0, -6.0), "hair", 0.02),
-        ("crown_side_r", (2.94, 27.62, 0.55), (0.72, 1.85, 3.25), (-4.0, 4.0, 8.0), "hair", 0.01),
-        ("crown_side_l", (-2.94, 27.68, 0.55), (0.72, 1.85, 3.25), (-4.0, -4.0, -8.0), "hair", 0.01),
-    ]
-    for nm, ctr, sz, rot, mat, bias in crown_slabs:
-        mb.add_box_c(nm, "hair_base", ctr, sz, rot=rot, mat=mat, shade_bias=bias, stage="detail")
+    # Parallel slopes carry the off-centre part over the dome to the bangs
+    # and nape without crossing at the forehead when the hat is removed.
+    for side, sign in (("r", 1), ("l", -1)):
+        for name, (x, y, z), sz, (rx, ry, rz), mat in (
+            ("part", (1.26, 30.61, 0.05), (1.97, 1.02, 3.18), (-1, 0, -9), "hair_hi"),
+            ("roll", (2.23, 29.78, 0.05), (1.15, 1.84, 2.88), (0, 0, 39), "hair"),
+            ("side", (2.86, 28.04, 0.16), (1.10, 3.00, 4.10), (-2, 0, 8), "hair"),
+            ("front", (1.38, 29.89, -1.96), (1.89, 1.15, 2.18), (-39, 0, -9), "hair"),
+            ("temple", (2.36, 28.79, -1.85), (1.31, 2.13, 1.30), (17, -15, 20), "hair"),
+            ("rear", (1.39, 29.89, 2.03), (1.95, 1.17, 2.19), (38, 0, -9), "hair"),
+            ("back", (1.59, 28.20, 2.43), (2.08, 2.82, 1.10), (-12, 8, 5), "hair"),
+        ):
+            mb.add_box_c(f"crown_{name}_{side}", "hair_base", (sign * x, y, z), sz,
+                         rot=(rx, sign * ry, sign * rz), mat=mat, shade_bias=0.02, stage="detail")
+    mb.add_box_c("crown_crest", "hair_base", (-0.15, 30.97, 0.03), (1.58, 0.83, 3.05),
+                 rot=(-1, 0, 3), mat="hair_hi", shade_bias=0.06, stage="detail")
+    mb.add_box_c("crown_front", "hair_base", (-0.15, 30.16, -1.95), (1.71, 1.12, 2.30),
+                 rot=(-39, 0, 3), mat="hair_hi", shade_bias=0.04, stage="detail")
+    mb.add_box_c("crown_rear", "hair_base", (-0.15, 30.15, 2.06), (1.63, 1.12, 2.29),
+                 rot=(38, 0, 3), mat="hair_hi", shade_bias=0.02, stage="detail")
+    mb.add_box_c("crown_back", "hair_base", (0.0, 28.36, 2.78), (2.26, 2.89, 1.03),
+                 rot=(-12, 0, 0), mat="hair", shade_bias=0.04, stage="detail")
 
-    # --- 2. Center tapered wavy bang + parted swept side bangs (BOTH 3D brows stay fully visible!) ---
-    mb.add_lock_chain(
-        "bang_c_main", "hair_bang_c", (0.02, 29.22, -2.62),
-        [
-            (1.12, 1.05, 0.72, (9.0, 0.0, 2.0), 0.04),
-            (0.98, 0.95, 0.64, (4.0, 2.0, -3.0), 0.09),
-            (0.74, 0.72, 0.50, (-4.0, 2.0, 3.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.30, stage="blockout",
-    )
-    mb.add_box_c("bang_c_root_r", "hair_bang_c", (0.68, 29.02, -2.58), (0.86, 0.66, 0.54),
-                 rot=(10.0, 0.0, 12.0), mat="hair_inner", shade_bias=0.04, stage="detail")
-    mb.add_box_c("bang_c_root_l", "hair_bang_c", (-0.68, 29.08, -2.58), (0.86, 0.66, 0.54),
-                 rot=(10.0, 0.0, -12.0), mat="hair_inner", shade_bias=0.04, stage="detail")
+    # The central bang ends just between the brows. A longer wing sweeps
+    # across her right temple; on the other side the hair turns down sooner.
+    mb.add_lock_chain("bang_c_main", "hair_bang_c", (-0.01, 29.61, -2.72), [
+        (1.38, 1.43, 0.94, (9, 0, 3), 0.01),
+        (0.90, 1.24, 0.78, (1, 1, -5), 0.03),
+    ], mat="hair_hi", stage="blockout")
+    mb.add_lock_chain("bang_r_main", "hair_bang_r", (1.39, 29.21, -2.51), [
+        (1.61, 1.41, 1.05, (8, -8, 29), 0.0),
+        (1.26, 1.41, 0.98, (3, -12, 46), 0.03),
+        (0.95, 1.18, 0.86, (-5, -19, 69), 0.04),
+    ], mat="hair_hi", stage="blockout")
+    mb.add_lock_chain("bang_l_main", "hair_bang_l", (-1.79, 29.42, -2.61), [
+        (1.53, 1.84, 0.96, (7, 8, -22), 0.02),
+        (1.22, 1.08, 0.94, (-3, 15, -39), 0.02),
+        (0.94, 1.04, 0.86, (-5, 21, -9), 0.06),
+    ], mat="hair_hi", stage="blockout")
+    for side, sign in (("r", 1), ("l", -1)):
+        mb.add_box_c(f"bang_{side}_root", f"hair_bang_{side}", (sign * 1.21, 29.06, -2.56),
+                     (1.62, 1.16, 0.83), rot=(11, -sign * 4, sign * 9), mat="hair", stage="detail")
+        mb.add_box_c(f"bang_{side}_temple", f"hair_bang_{side}", (sign * 2.86, 27.74, -1.94),
+                     (1.33, 2.41, 1.48), rot=(5, -sign * 16, sign * 24), mat="hair", stage="blockout")
 
-    # Right swept wavy bang (leaves right brow open, sweeps cleanly out above right ear!)
-    mb.add_lock_chain(
-        "bang_r_main", "hair_bang_r", (1.68, 28.88, -2.60),
-        [
-            (1.22, 1.12, 0.76, (6.0, -10.0, 26.0), 0.04),
-            (1.14, 1.18, 0.72, (2.0, -18.0, 44.0), 0.09),
-            (0.92, 1.08, 0.66, (-6.0, -24.0, 58.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.32, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "bang_r_sub", "hair_bang_r", (2.38, 28.35, -2.18),
-        [
-            (1.06, 1.16, 0.82, (0.0, -18.0, 28.0), -0.02),
-            (0.88, 1.08, 0.74, (-6.0, -22.0, 46.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("bang_r_arch", "hair_bang_r", (1.18, 28.72, -2.62), (1.06, 0.52, 0.50),
-                 rot=(8.0, 0.0, 10.0), mat="hair", shade_bias=0.0, stage="detail")
+    # Full cheek locks curl across the jaw, leaving room for the ears. One
+    # falls to the collar, the other flips out above the shoulder.
+    mb.add_lock_chain("side_r_cheek", "hair_side_r", (3.22, 27.23, -2.10), [
+        (1.18, 1.93, 1.32, (4, -8, -2), -0.05),
+        (1.22, 1.72, 1.14, (14, -11, -20), 0.02),
+        (0.86, 0.82, 0.95, (12, -8, -25), 0.06),
+        (0.72, 0.65, 0.74, (1, -6, -16), 0.05),
+    ], mat="hair_hi", stage="blockout")
+    mb.add_lock_chain("side_r_curl", "hair_side_r", (3.09, 25.20, -1.04), [
+        (1.08, 1.35, 1.33, (10, -7, -11), -0.09),
+        (0.83, 1.26, 1.05, (10, -12, 18), 0.05),
+    ], mat="hair", stage="detail")
+    mb.add_lock_chain("side_l_cheek", "hair_side_l", (-3.19, 27.32, -2.05), [
+        (1.25, 1.75, 1.40, (6, 6, 3), -0.06),
+        (1.08, 1.52, 1.16, (9, 10, -8), 0.01),
+        (0.91, 1.10, 0.96, (-6, 14, -26), 0.06),
+    ], mat="hair_hi", stage="blockout")
+    mb.add_lock_chain("side_l_curl", "hair_side_l", (-2.83, 25.35, -1.83), [
+        (1.22, 1.99, 1.31, (13, 8, 4), -0.06),
+        (1.04, 1.12, 1.29, (10, 6, 24), 0.03),
+        (0.74, 0.56, 0.91, (4, 4, 8), 0.05),
+    ], mat="hair", stage="detail")
 
-    # Left swept wavy bang (slightly higher arch under tilted-up left brim, soft wavy temple curl!)
-    mb.add_lock_chain(
-        "bang_l_main", "hair_bang_l", (-1.66, 29.15, -2.58),
-        [
-            (1.24, 1.18, 0.76, (6.0, 10.0, -22.0), 0.05),
-            (1.14, 1.24, 0.72, (2.0, 18.0, -38.0), 0.10),
-            (0.94, 1.12, 0.68, (-4.0, 22.0, -18.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.32, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "bang_l_sub", "hair_bang_l", (-2.38, 28.80, -2.12),
-        [
-            (1.08, 1.24, 0.84, (0.0, 16.0, -24.0), -0.02),
-            (0.92, 1.18, 0.76, (-4.0, 20.0, -40.0), 0.06),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_box_c("bang_l_arch", "hair_bang_l", (-1.18, 28.86, -2.62), (1.08, 0.52, 0.50),
-                 rot=(8.0, 0.0, -10.0), mat="hair", shade_bias=0.0, stage="detail")
+    # Group the side masses behind the ears into one deep roll and an airy
+    # counter-curl. A longer, loose S sweeps past the right shoulder.
+    for side, sign in (("r", 1), ("l", -1)):
+        bn = f"hair_flare_{side}"
+        mb.add_box_c(f"flare_{side}_temple", bn, (sign * 3.24, 26.87, -0.24), (1.10, 1.41, 1.88),
+                     rot=(-6, -sign * 10, sign * 18), mat="hair", stage="detail")
+        mb.add_lock_chain(f"flare_{side}_roll", bn, (sign * 2.93, 26.75, 1.37), [
+            (1.53, 1.82, 1.96, (-10, sign * 4, sign * 24), -0.04),
+            (1.41, 1.46, 1.82, (-18, sign * 9, -sign * 12), -0.03),
+            (1.14, 1.12, 1.43, (-12, sign * 6, sign * 16), 0.0),
+        ], mat="hair", stage="blockout")
+        mb.add_lock_chain(f"flare_{side}_front", bn, (sign * 3.03, 25.15, 1.19), [
+            (1.25, 1.14, 1.31, (10, -sign * 10, sign * 31), 0.03),
+            (1.02, 1.01, 1.14, (3, -sign * 8, -sign * 14), 0.05),
+        ], mat="hair_hi", stage="detail")
+    mb.add_lock_chain("flare_r_outer", "hair_flare_r", (3.44, 25.12, 1.82), [
+        (1.40, 1.49, 1.44, (-14, 8, 47), 0.01),
+        (1.20, 1.79, 1.26, (-9, 4, 61), 0.05),
+        (1.03, 1.67, 1.10, (-3, 3, 8), 0.04),
+        (0.84, 1.25, 0.89, (-5, 4, -6), 0.03),
+    ], mat="hair_hi", stage="blockout")
+    mb.add_lock_chain("flare_r_ribbon", "hair_flare_r", (3.22, 24.88, 2.54), [
+        (1.26, 1.77, 1.30, (-18, 13, 43), -0.03),
+        (1.04, 1.44, 1.20, (-17, 7, 22), 0.04),
+        (0.88, 1.10, 0.93, (-12, 9, -6), 0.05),
+    ], mat="hair", stage="detail")
+    mb.add_lock_chain("flare_l_outer", "hair_flare_l", (-3.26, 25.78, 1.58), [
+        (1.39, 1.55, 1.32, (-18, -8, -42), 0.03),
+        (1.22, 1.31, 1.20, (-13, -4, -24), 0.02),
+        (0.91, 0.88, 1.01, (-8, -6, 14), 0.03),
+    ], mat="hair_hi", stage="blockout")
 
-    # --- 3. Graceful S-curving cheek-framing locks (matching lyra_head.png!) ---
-    # Right primary cheek lock cascades down past jaw onto the front-right collar edge
-    mb.add_lock_chain(
-        "side_r_cheek", "hair_side_r", (2.92, 26.95, -1.82),
-        [
-            (0.92, 1.38, 1.06, (4.0, -8.0, 6.0), 0.02),
-            (0.88, 1.36, 0.98, (6.0, -10.0, -8.0), 0.08),
-            (0.78, 1.26, 0.86, (8.0, -8.0, 10.0), 0.11),
-            (0.60, 1.02, 0.68, (6.0, -6.0, -4.0), 0.14),
-        ],
-        mat="hair_hi", overlap=0.30, stage="blockout",
-    )
-    # Right companion wavy strand curling softly below the ear (leaves ear clearly peeking!)
-    mb.add_lock_chain(
-        "side_r_curl", "hair_side_r", (3.08, 24.78, -1.12),
-        [
-            (0.76, 1.22, 0.88, (2.0, -8.0, 18.0), -0.02),
-            (0.66, 1.18, 0.76, (4.0, -10.0, -8.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "side_r_inner", "hair_side_r", (2.68, 26.20, -1.18),
-        [
-            (0.62, 1.48, 0.76, (0.0, -6.0, 4.0), -0.12),
-            (0.54, 1.28, 0.66, (2.0, -6.0, -2.0), -0.08),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-
-    # Left cheek-framing wavy lock (soft outward wave then gentle inward tuck, plus outer wispy curl)
-    mb.add_lock_chain(
-        "side_l_cheek", "hair_side_l", (-2.94, 27.05, -1.78),
-        [
-            (0.92, 1.36, 1.04, (4.0, 8.0, -10.0), 0.02),
-            (0.86, 1.34, 0.96, (6.0, 10.0, 6.0), 0.08),
-            (0.76, 1.22, 0.84, (6.0, 8.0, -12.0), 0.11),
-            (0.58, 0.92, 0.66, (4.0, 6.0, 4.0), 0.14),
-        ],
-        mat="hair_hi", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "side_l_curl", "hair_side_l", (-3.22, 25.95, -1.02),
-        [
-            (0.78, 1.26, 0.88, (-2.0, 10.0, -22.0), 0.0),
-            (0.68, 1.24, 0.78, (0.0, 10.0, 8.0), 0.06),
-            (0.54, 0.92, 0.64, (2.0, 8.0, -16.0), 0.10),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "side_l_inner", "hair_side_l", (-2.68, 26.25, -1.16),
-        [
-            (0.62, 1.48, 0.76, (0.0, 6.0, -4.0), -0.12),
-            (0.54, 1.28, 0.66, (2.0, 6.0, 2.0), -0.08),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-
-    # --- 4. Expressive shoulder-length wavy side-rear curls (behind ears, below tilted hat brim!) ---
-    # Right side (extra iconic cascading S-curl flaring to viewer's left in lyra_full.png!)
-    mb.add_lock_chain(
-        "flare_r_front", "hair_flare_r", (3.08, 26.00, 1.08),
-        [
-            (1.12, 1.38, 1.18, (-8.0, -6.0, 26.0), 0.0),
-            (1.02, 1.34, 1.08, (-10.0, -4.0, -6.0), 0.06),
-            (0.84, 1.18, 0.90, (-8.0, 0.0, 18.0), 0.10),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_r_mid", "hair_flare_r", (3.02, 26.15, 1.72),
-        [
-            (1.18, 1.48, 1.22, (-14.0, 10.0, 32.0), -0.02),
-            (1.08, 1.46, 1.10, (-12.0, 12.0, 12.0), 0.04),
-            (0.92, 1.36, 0.94, (-10.0, 10.0, 26.0), 0.08),
-            (0.72, 1.05, 0.76, (-6.0, 8.0, -8.0), 0.11),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    # Iconic playful outer-right S-curl (airy outward kick past shoulder, drops & hooks gently!)
-    mb.add_lock_chain(
-        "flare_r_outer", "hair_flare_r", (3.30, 25.32, 1.58),
-        [
-            (1.06, 1.62, 1.04, (-12.0, 8.0, 64.0), 0.03),
-            (0.94, 1.62, 0.92, (-14.0, 10.0, 42.0), 0.07),
-            (0.82, 1.48, 0.82, (-8.0, 8.0, -10.0), 0.10),
-            (0.68, 1.16, 0.68, (-6.0, 6.0, 22.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.30, stage="detail",
-    )
-    mb.add_lock_chain(
-        "flare_r_low", "hair_flare_r", (2.72, 25.35, 2.28),
-        [
-            (1.14, 1.52, 1.12, (-18.0, 16.0, 22.0), -0.06),
-            (0.98, 1.46, 0.96, (-14.0, 14.0, 6.0), 0.0),
-            (0.78, 1.24, 0.78, (-12.0, 12.0, 24.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "flare_r_deep", "hair_flare_r", (2.56, 25.25, 1.22),
-        [
-            (1.02, 1.52, 1.10, (-8.0, 0.0, 14.0), -0.14),
-            (0.84, 1.32, 0.92, (-10.0, 0.0, 20.0), -0.10),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-    # Soft upper-temple tuft above right ear (kept below right hat brim y~=27.6)
-    mb.add_box_c("flare_r_temple", "hair_flare_r", (3.32, 26.82, -0.18), (0.88, 1.05, 1.28),
-                 rot=(-6.0, -10.0, 22.0), mat="hair", shade_bias=0.02, stage="detail")
-
-    # Left side (slightly softer/closer asymmetric cascading wavy curls)
-    mb.add_lock_chain(
-        "flare_l_front", "hair_flare_l", (-3.08, 26.35, 0.82),
-        [
-            (1.10, 1.38, 1.16, (-8.0, 6.0, -24.0), 0.0),
-            (0.98, 1.32, 1.04, (-10.0, 4.0, 8.0), 0.06),
-            (0.80, 1.16, 0.88, (-8.0, 0.0, -18.0), 0.10),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_l_mid", "hair_flare_l", (-3.00, 26.45, 1.72),
-        [
-            (1.16, 1.46, 1.20, (-14.0, -10.0, -28.0), -0.02),
-            (1.04, 1.42, 1.08, (-12.0, -12.0, -8.0), 0.04),
-            (0.88, 1.32, 0.92, (-10.0, -10.0, -24.0), 0.08),
-            (0.68, 0.98, 0.74, (-6.0, -8.0, 8.0), 0.11),
-        ],
-        mat="hair", overlap=0.30, stage="blockout",
-    )
-    mb.add_lock_chain(
-        "flare_l_outer", "hair_flare_l", (-3.14, 25.85, 1.40),
-        [
-            (0.98, 1.36, 1.02, (-14.0, -8.0, -36.0), 0.02),
-            (0.86, 1.34, 0.90, (-14.0, -10.0, -10.0), 0.06),
-            (0.70, 1.18, 0.74, (-10.0, -8.0, -22.0), 0.10),
-        ],
-        mat="hair_hi", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "flare_l_low", "hair_flare_l", (-2.70, 25.50, 2.28),
-        [
-            (1.12, 1.48, 1.10, (-18.0, -16.0, -20.0), -0.06),
-            (0.96, 1.42, 0.94, (-14.0, -14.0, -4.0), 0.0),
-            (0.76, 1.18, 0.76, (-12.0, -12.0, -20.0), 0.05),
-        ],
-        mat="hair", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "flare_l_deep", "hair_flare_l", (-2.56, 25.35, 1.22),
-        [
-            (1.00, 1.50, 1.08, (-8.0, 0.0, -14.0), -0.14),
-            (0.82, 1.28, 0.90, (-10.0, 0.0, -18.0), -0.10),
-        ],
-        mat="hair_inner", overlap=0.26, stage="detail",
-    )
-    mb.add_box_c("flare_l_temple", "hair_flare_l", (-3.32, 27.15, -0.18), (0.90, 1.15, 1.30),
-                 rot=(-6.0, 10.0, -22.0), mat="hair", shade_bias=0.02, stage="detail")
-
-    # --- 5. Lush organic S-curving wavy rear hair (NO flat shingled rows! All below rear hat brim) ---
-    # Upper-mid wavy ribbons (staggered heights, widths, and alternating S-curve wave phase)
-    back_up_specs = [
-        # (x, y, z, w, l1, l2, l3, ry, rz1, rz2, rz3, mat, bias)
-        (-2.35, 27.05, 2.52, 1.42, 1.55, 1.48, 1.22, -18.0, -18.0, 4.0, -16.0, "hair", -0.02),
-        (-1.32, 27.15, 2.86, 1.62, 1.72, 1.62, 1.38, -8.0, -6.0, -16.0, 6.0, "hair", 0.03),
-        (-0.28, 27.20, 3.00, 1.28, 1.48, 1.52, 1.26, -2.0, 10.0, -8.0, 12.0, "hair_hi", 0.06),
-        (0.68, 27.12, 2.98, 1.66, 1.78, 1.66, 1.42, 6.0, 8.0, 18.0, -6.0, "hair", 0.04),
-        (1.72, 26.92, 2.78, 1.38, 1.58, 1.54, 1.30, 14.0, 16.0, -4.0, 18.0, "hair", 0.01),
-        (2.42, 26.68, 2.48, 1.32, 1.52, 1.48, 1.24, 20.0, 22.0, 6.0, 24.0, "hair", -0.02),
-    ]
-    for i, (x, y, z, w, l1, l2, l3, ry, rz1, rz2, rz3, mat, b) in enumerate(back_up_specs):
-        mb.add_lock_chain(
-            f"back_wave_{i}", "hair_back_upper", (x, y, z),
-            [
-                (w, l1, 0.98, (-16.0, ry, rz1), b),
-                (w * 0.86, l2, 0.88, (-24.0, ry, rz2), b + 0.04),
-                (w * 0.68, l3, 0.72, (-10.0, ry, rz3), b + 0.09),
-            ],
-            mat=mat, overlap=0.32, stage="blockout" if i in (0, 2, 5) else "detail",
-        )
-    # 2 overlapping airy highlight wave ribbons breaking up the mid-back depth
-    mb.add_lock_chain(
-        "back_wisp_r", "hair_back_upper", (1.18, 26.65, 3.12),
-        [
-            (0.92, 1.42, 0.74, (-22.0, 10.0, 14.0), 0.06),
-            (0.76, 1.34, 0.64, (-16.0, 12.0, -10.0), 0.10),
-            (0.56, 1.02, 0.52, (-26.0, 10.0, 16.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.28, stage="detail",
-    )
-    mb.add_lock_chain(
-        "back_wisp_l", "hair_back_upper", (-1.02, 26.75, 3.10),
-        [
-            (0.90, 1.38, 0.72, (-20.0, -10.0, -12.0), 0.06),
-            (0.74, 1.28, 0.62, (-14.0, -12.0, 10.0), 0.10),
-            (0.54, 0.98, 0.50, (-24.0, -10.0, -14.0), 0.13),
-        ],
-        mat="hair_hi", overlap=0.28, stage="detail",
-    )
-
-    # Lower cascading shoulder-length wavy curls (staggered lengths, resting cleanly outside cloak cowl)
-    back_low_specs = [
-        (-2.15, 24.85, 2.75, 1.38, 1.65, 1.52, 1.15, -14.0, -14.0, 6.0, -18.0, -0.06),
-        (-1.02, 24.95, 3.05, 1.54, 1.78, 1.62, 1.28, -5.0, 6.0, -10.0, 8.0, -0.02),
-        (0.12, 24.98, 3.12, 1.36, 1.58, 1.48, 1.12, 2.0, -8.0, 10.0, -6.0, 0.0),
-        (1.18, 24.92, 3.02, 1.56, 1.82, 1.68, 1.32, 8.0, 12.0, -6.0, 14.0, -0.03),
-        (2.22, 24.80, 2.72, 1.40, 1.70, 1.56, 1.22, 15.0, 18.0, -4.0, 20.0, -0.06),
-    ]
-    for i, (x, y, z, w, l1, l2, l3, ry, rz1, rz2, rz3, b) in enumerate(back_low_specs):
-        mb.add_lock_chain(
-            f"back_low_{i}", "hair_back_lower", (x, y, z),
-            [
-                (w, l1, 0.94, (-18.0, ry, rz1), b),
-                (w * 0.80, l2, 0.80, (-12.0, ry, rz2), b + 0.04),
-                (w * 0.60, l3, 0.64, (-20.0, ry, rz3), b + 0.08),
-            ],
-            mat="hair", overlap=0.30, stage="detail",
-        )
+    # Broad, overlapping waves break at different heights. The second layer
+    # moves separately with the existing lower-hair bone.
+    for i, (x, y, z, w, ry, roll, bend, length) in enumerate((
+        (-2.20, 27.40, 2.45, 2.04, -18, -19, 7, 1.62),
+        (-0.96, 27.55, 2.89, 2.15, -7, -8, -19, 1.46),
+        (0.57, 27.33, 3.02, 2.11, 5, 11, -8, 1.83),
+        (1.99, 27.09, 2.55, 2.02, 17, 18, 4, 1.57),
+    )):
+        mb.add_lock_chain(f"back_wave_{i}", "hair_back_upper", (x, y, z), [
+            (w, 2.12, 1.19, (-15, ry, roll), -0.02),
+            (w * 0.84, length, 1.04, (-23, ry, bend), 0.02),
+            (w * 0.66, length * 0.72, 0.93, (-6, ry, roll), 0.04),
+        ], mat="hair", stage="blockout")
+    for i, (x, y, z, roll, length) in enumerate((
+        (-1.72, 25.25, 3.51, -12, 1.22),
+        (-0.49, 25.17, 3.16, -4, 2.06),
+        (1.05, 25.22, 3.05, 11, 1.76),
+        (2.23, 25.05, 3.26, 18, 1.94),
+    )):
+        mb.add_lock_chain(f"back_low_{i}", "hair_back_lower", (x, y, z), [
+            (1.85, 1.94, 1.24, (-14, roll * 0.7, roll), -0.09),
+            (1.42, length, 1.01, (-11, roll * 0.7, -roll * 0.45), -0.02),
+        ], mat="hair", stage="detail")
 
 
 def _build_torso_tunic_and_vest(mb: ModelBuilder) -> None:
@@ -855,12 +620,13 @@ def _build_torso_tunic_and_vest(mb: ModelBuilder) -> None:
 
     # --- Chest (sleeker sculpted torso, cream linen center + open plum vest + left leather strap) ---
     mb.add_cube("chest_core", "chest", (-2.56, 18.18, -1.54), (2.56, 22.50, 1.58),
-                mat="tunic", stage="blockout", face_tags={"north": "tunic_front"})
+                mat="tunic", stage="blockout", face_tags={"north": "tunic_front"},
+                face_mats={"east": "vest", "west": "vest", "south": "vest", "down": "vest_dark"})
     mb.add_cube("chest_upper", "chest", (-2.66, 20.30, -1.48), (2.66, 22.28, 1.52),
                 mat="tunic", shade_bias=0.03, stage="detail")
     for side, sgn in (("r", 1.0), ("l", -1.0)):
-        mb.add_box_c(f"shoulder_slope_{side}", "chest", (sgn * 1.98, 22.42, 0.02), (1.66, 0.58, 2.88),
-                     rot=(0.0, 0.0, -sgn * 12.0), mat="tunic", shade_bias=0.05, stage="detail")
+        mb.add_box_c(f"shoulder_slope_{side}", "chest", (sgn * 1.98, 22.26, 0.02), (1.66, 0.58, 2.88),
+                     rot=(0.0, 0.0, -sgn * 12.0), mat="cloak_dark", shade_bias=0.05, stage="detail")
     # Subtle restrained adult chest contour (cream tunic visible in center opening)
     mb.add_box_c("chest_front_up", "chest", (0.0, 20.32, -1.52), (4.48, 2.15, 0.64),
                  rot=(9.0, 0.0, 0.0), mat="tunic", shade_bias=0.04,
@@ -876,9 +642,9 @@ def _build_torso_tunic_and_vest(mb: ModelBuilder) -> None:
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         mb.add_box_c(f"vest_f_up_{side}", "chest", (sgn * 1.72, 20.30, -1.68), (1.72, 2.35, 0.36),
                      rot=(9.0, 0.0, -sgn * 8.0), mat="vest", shade_bias=0.03, stage="blockout")
-        mb.add_box_c(f"vest_f_low_{side}", "chest", (sgn * 1.56, 18.68, -1.68), (1.76, 1.62, 0.36),
+        mb.add_box_c(f"vest_f_low_{side}", "chest", (sgn * 1.64, 18.68, -1.68), (1.92, 1.62, 0.36),
                      rot=(-9.0, 0.0, -sgn * 5.0), mat="vest", shade_bias=-0.02, stage="blockout")
-        mb.add_box_c(f"vest_s_{side}", "chest", (sgn * 2.52, 20.05, 0.02), (0.36, 3.75, 3.08),
+        mb.add_box_c(f"vest_s_{side}", "chest", (sgn * 2.52, 20.05, -0.035), (0.36, 3.75, 3.29),
                      rot=(0.0, 0.0, -sgn * 5.0), mat="vest", shade_bias=-0.04, stage="detail")
     mb.add_box_c("vest_back", "chest", (0.0, 20.15, 1.58), (5.04, 3.85, 0.30),
                  mat="vest", shade_bias=-0.05, stage="detail")
@@ -927,7 +693,7 @@ def _build_belt_and_hip_book(mb: ModelBuilder) -> None:
 
     # --- Thick leather-bound hip book slung at a slight angle on right front-outer hip ---
     # Local -Z = front cover (facing front-right), +X = spine, -X = fore-edge (cream pages + clasp).
-    ko = (2.48, 12.84, -2.48)
+    ko = (2.48, 12.94, -2.56)
     kr = (4.0, -26.0, 14.0)
     # Front & back chestnut-brown leather covers (W=2.84, H=4.04, thick=0.28)
     _add_local_box(mb, "hbook_cov_f", "hip_book", ko, kr,
@@ -979,16 +745,16 @@ def _build_cloak_and_capelet(mb: ModelBuilder) -> None:
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         mb.add_box_c(f"collar_side_{side}", "cloak_collar", (sgn * 1.62, 22.36, 0.10), (0.96, 1.12, 2.85),
                      rot=(-10.0, -sgn * 6.0, sgn * 16.0), mat="cloak", shade_bias=0.02, stage="blockout")
-        mb.add_box_c(f"collar_front_{side}", "cloak_collar", (sgn * 1.02, 22.10, -1.32), (1.92, 1.02, 0.86),
+        mb.add_box_c(f"collar_front_{side}", "cloak_collar", (sgn * 1.23, 22.23, -1.54), (2.54, 0.96, 1.08),
                      rot=(12.0, -sgn * 20.0, sgn * 24.0), mat="cloak", shade_bias=0.05, stage="blockout")
         # Inner diagonal front capelet flap anchored to collar (meets throat clasp cleanly with gold trim!)
-        mb.add_box_c(f"cape_in_f_{side}", "cloak_collar", (sgn * 1.56, 21.30, -1.84), (3.16, 1.72, 0.44),
+        mb.add_box_c(f"cape_in_f_{side}", "cloak_collar", (sgn * 1.54, 21.32, -1.96), (3.22, 1.83, 0.51),
                      rot=(18.0, -sgn * 14.0, -sgn * 24.0), mat="cloak", shade_bias=0.04,
                      face_mats={"south": "cloak_teal"},
                      face_tags={"north": "cape_gold_edge"},
                      face_ppu={"north": 5.0}, stage="blockout")
     # Small dark throat backing directly behind the clasp (width != star h_base to avoid z-fight)
-    mb.add_box_c("collar_clasp_pad", "cloak_collar", (0.0, 21.82, -1.96), (1.26, 0.96, 0.44),
+    mb.add_box_c("collar_clasp_pad", "cloak_collar", (0.0, 21.82, -2.12), (1.26, 0.96, 0.67),
                  rot=(10.0, 0.0, 0.0), mat="cloak_dark", stage="detail")
     # Rear upper capelet yoke (bridges left & right shoulder capelets cleanly)
     mb.add_box_c("cape_back_yoke", "cloak_collar", (0.0, 21.05, 2.08), (5.65, 2.85, 0.46),
@@ -1005,26 +771,24 @@ def _build_cloak_and_capelet(mb: ModelBuilder) -> None:
 
     # Modular 3D 4-point gold star throat clasp (default ON) vs plain brass clasp (default OFF)
     _add_four_point_star(mb, "throat_star", "throat_star_clasp",
-                         (0.0, 21.82, -2.38), (16.0, 0.0, 0.0), 2.02, 2.22, stage="detail")
+                         (0.0, 21.82, -2.65), (16.0, 0.0, 0.0), 2.02, 2.22, stage="detail")
     mb.add_hollow_buckle("throat_buckle_plain", "throat_plain_clasp",
-                         (0.0, 21.82, -2.40), 1.38, 1.32, 0.34, 0.28,
+                         (0.0, 21.82, -2.65), 1.38, 1.32, 0.34, 0.28,
                          rot=(16.0, 0.0, 0.0), mat="brass", prong=False, stage="detail")
 
     # --- 2. Articulated draped shoulder capelets (generous bell covers shoulders with zero sleeve poke!) ---
     for side, sgn in (("r", 1.0), ("l", -1.0)):
         bn = f"cape_shoulder_{side}"
         # Top sloped shoulder drape
-        mb.add_box_c(f"cape_{side}_top", bn, (sgn * 3.38, 22.02, 0.10), (3.52, 0.60, 3.58),
+        mb.add_box_c(f"cape_{side}_top", bn, (sgn * 3.38, 22.02, 0.10), (3.61, 0.70, 3.62),
                      rot=(0.0, 0.0, -sgn * 25.0), mat="cloak", shade_bias=0.06,
                      face_mats={"down": "cloak_teal"}, stage="blockout")
-        # Front-outer diagonal panel continuing the gold-trimmed edge over the upper arm
-        mb.add_box_c(f"cape_{side}_front", bn, (sgn * 3.60, 20.82, -1.48), (3.26, 2.20, 0.44),
-                     rot=(22.0, -sgn * 16.0, -sgn * 22.0), mat="cloak", shade_bias=0.04,
-                     face_mats={"south": "cloak_teal"},
-                     face_tags={"north": "cape_gold_edge"},
-                     face_ppu={"north": 5.0}, stage="blockout")
+        # The gold edging stops at the inner V; the shoulder is uninterrupted purple.
+        mb.add_box_c(f"cape_{side}_front", bn, (sgn * 3.60, 20.85, -1.58), (3.43, 2.44, 0.54),
+                     rot=(19.0, -sgn * 16.0, -sgn * 17.0), mat="cloak", shade_bias=0.04,
+                     face_mats={"south": "cloak_teal"}, stage="blockout")
         # Outer draped shoulder bell (clean purple edge matching lyra_torso.png; gold trim stays on front V!)
-        mb.add_box_c(f"cape_{side}_out", bn, (sgn * 5.14, 20.58, 0.12), (0.46, 2.50, 3.42),
+        mb.add_box_c(f"cape_{side}_out", bn, (sgn * 5.14, 20.66, 0.12), (0.52, 2.72, 3.48),
                      rot=(0.0, 0.0, sgn * 32.0), mat="cloak", shade_bias=0.01,
                      face_mats={"west" if sgn > 0 else "east": "cloak_teal"}, stage="blockout")
         # Front-outer & rear-outer bevel gussets closing the draped mantle corners cleanly
@@ -1104,7 +868,7 @@ def _build_cloak_and_capelet(mb: ModelBuilder) -> None:
 
     # Right side wing: 100% unobstructed hero constellation panel + crisp outer pleat + rear bridge
     _add_wing_seg("cloak_sr_hero", "cloak_side_r", 1.0,
-                  (-0.32, -0.95), (0.72, 2.35), -14.25, 0.0, 0.36, 0.04, "cloak_constellation_r", 6.0, "blockout")
+                  (-0.32, -0.95), (0.72, 2.35), -14.25, 0.0, 0.36, 0.04, "cloak_constellation_r", 9.0, "blockout")
     _add_wing_seg("cloak_sr_pleat", "cloak_side_r", 1.0,
                   (0.64, 2.25), (-0.30, 2.98), -14.12, -0.05, 0.34, -0.03, "cloak_hem_side", 4.5, "blockout")
     _add_wing_seg("cloak_sr_bridge", "cloak_side_r", 1.0,
@@ -1112,7 +876,7 @@ def _build_cloak_and_capelet(mb: ModelBuilder) -> None:
 
     # Left side wing: seamless convex mirror (flashes purple outer hem + wide luminous teal lining!)
     _add_wing_seg("cloak_sl_main", "cloak_side_l", -1.0,
-                  (-0.38, -0.78), (0.72, 2.30), -14.25, 0.0, 0.36, 0.03, "cloak_constellation_l", 5.0, "blockout")
+                  (-0.38, -0.78), (0.72, 2.30), -14.25, 0.0, 0.36, 0.03, "cloak_constellation_l", 6.0, "blockout")
     _add_wing_seg("cloak_sl_pleat", "cloak_side_l", -1.0,
                   (0.64, 2.20), (-0.30, 2.95), -14.12, -0.05, 0.34, -0.03, "cloak_hem_side", 4.0, "blockout")
     _add_wing_seg("cloak_sl_bridge", "cloak_side_l", -1.0,
@@ -1126,13 +890,14 @@ def _build_arms(mb: ModelBuilder) -> None:
         cx = sgn * 3.82
         ub, fb, hb = f"{side}_upper_arm", f"{side}_forearm", f"{side}_hand"
 
-        # Upper arm cream sleeve (tucked cleanly beneath the shoulder capelet, zero poke-through)
-        mb.add_box_c(f"arm_{sh}_sleeve", ub, (cx, 19.72, 0.05), (2.06, 2.86, 2.08),
-                     mat="tunic", stage="blockout")
-        mb.add_box_c(f"arm_{sh}_shoulder", ub, (sgn * 3.26, 21.24, 0.05), (1.84, 1.18, 1.98),
-                     rot=(0.0, 0.0, -sgn * 26.0), mat="tunic", shade_bias=0.03, stage="detail")
-        mb.add_box_c(f"arm_{sh}_fold", ub, (cx + sgn * 0.08, 19.52, -0.02), (1.98, 1.24, 2.06),
-                     rot=(4.0, 0.0, sgn * 6.0), mat="tunic", shade_bias=0.02, stage="detail")
+        # The tapered inner mantle moves with the arm, leaving the linen
+        # exposed below the capelet rather than through its shoulder seam.
+        mb.add_box_c(f"arm_{sh}_sleeve", ub, (sgn * 3.66, 20.12, 0.05), (1.67, 1.77, 1.74),
+                     rot=(0.0, 0.0, sgn * 7.0), mat="cloak", stage="blockout")
+        mb.add_box_c(f"arm_{sh}_shoulder", ub, (sgn * 3.23, 21.17, 0.05), (1.62, 1.10, 1.63),
+                     rot=(0.0, 0.0, -sgn * 26.0), mat="cloak", shade_bias=0.03, stage="detail")
+        mb.add_box_c(f"arm_{sh}_fold", ub, (cx, 19.03, 0.05), (1.90, 1.05, 1.91),
+                     rot=(3.0, 0.0, sgn * 2.0), mat="tunic", shade_bias=0.02, stage="detail")
         # Dark recessed interior cap inside the chunky rolled cuff
         mb.add_box_c(f"arm_{sh}_cuff_in", ub, (cx, 18.06, 0.05), (2.08, 0.42, 2.06),
                      mat="tunic_dark", stage="detail")
