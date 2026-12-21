@@ -373,6 +373,7 @@ class NeoForgeModInspectionServiceTest {
         write(data.resolve("loot_table/archaeology/dig.json"), "{\"pools\":[]}");
         write(data.resolve("loot_table/dispensers/trap.json"), "{\"pools\":[]}");
         write(data.resolve("loot_table/inject/chests/abandoned_mineshaft.json"), "{\"type\":\"minecraft:chest\"}");
+        write(data.resolve("loot_modifiers/inject/chests/abandoned_mineshaft.json"), "{\"type\":\"examplemod:roll\"}");
         write(data.resolve("loot_table/inject/archaeology/desert_pyramid.json"), "{\"type\":\"minecraft:archaeology\"}");
         write(data.resolve("loot_table/chest/single.json"), "{\"pools\":[]}");
         write(data.resolve("loot_table/pots/trial_chambers/corridor.json"), "{\"pools\":[]}");
@@ -437,6 +438,7 @@ class NeoForgeModInspectionServiceTest {
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/linked_dir/x.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/chests/vault.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/inject/chests/abandoned_mineshaft.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_modifiers/inject/chests/abandoned_mineshaft.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/inject/archaeology/desert_pyramid.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/pots/trial_chambers/corridor.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/spawners/trial.json", 0, 500).statusCode());

@@ -1499,7 +1499,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
     private static boolean isExcludedDataSubPath(String subPath, boolean isDirectory) {
         String lower = subPath.toLowerCase(Locale.ROOT);
-        boolean inLootTable = lower.startsWith("loot_table/") || lower.startsWith("loot_tables/");
+        boolean inLootTable = lower.startsWith("loot_table/")
+                || lower.startsWith("loot_tables/")
+                || lower.startsWith("loot_modifier/")
+                || lower.startsWith("loot_modifiers/");
         String[] parts = lower.split("/");
         for (int i = 0; i < parts.length; i++) {
             String seg = parts[i];
