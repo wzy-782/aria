@@ -17,7 +17,37 @@ public record RuntimeKnowledgeCapture(
         List<String> unsupportedCategories,
         boolean complete,
         List<String> unknownReasons,
-        List<InstalledModMetadata> installedMods) {
+        List<InstalledModMetadata> installedMods,
+        List<ModpackInspectionPort.EntityInfo> registeredEntities,
+        List<ModpackInspectionPort.DimensionInfo> registeredDimensions,
+        Map<String, Integer> blockCountsByNamespace,
+        ModpackInspectionPort.ModpackIdentity modpackIdentity) {
+
+    public RuntimeKnowledgeCapture(
+            long generation,
+            long capturedAtMs,
+            List<ItemIdentity> registeredItems,
+            Map<String, List<String>> tagToItemIds,
+            List<RecipeRecord> loadedRecipes,
+            List<String> unsupportedCategories,
+            boolean complete,
+            List<String> unknownReasons,
+            List<InstalledModMetadata> installedMods) {
+        this(
+                generation,
+                capturedAtMs,
+                registeredItems,
+                tagToItemIds,
+                loadedRecipes,
+                unsupportedCategories,
+                complete,
+                unknownReasons,
+                installedMods,
+                List.of(),
+                List.of(),
+                Map.of(),
+                ModpackInspectionPort.ModpackIdentity.EMPTY);
+    }
 
     public RuntimeKnowledgeCapture(
             long generation,
@@ -60,6 +90,21 @@ public record RuntimeKnowledgeCapture(
         unsupportedCategories = unsupportedCategories == null ? List.of() : List.copyOf(unsupportedCategories);
         unknownReasons = unknownReasons == null ? List.of() : List.copyOf(unknownReasons);
         installedMods = installedMods == null ? List.of() : List.copyOf(installedMods);
+        registeredEntities = registeredEntities == null ? List.of() : List.copyOf(registeredEntities);
+        registeredDimensions = registeredDimensions == null ? List.of() : List.copyOf(registeredDimensions);
+        if (blockCountsByNamespace == null || blockCountsByNamespace.isEmpty()) {
+            blockCountsByNamespace = Map.of();
+        } else {
+            Map<String, Integer> frozenBlocks = new LinkedHashMap<>(blockCountsByNamespace.size());
+            for (Map.Entry<String, Integer> entry : blockCountsByNamespace.entrySet()) {
+                if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null
+                        && entry.getValue() > 0) {
+                    frozenBlocks.put(entry.getKey().trim().toLowerCase(java.util.Locale.ROOT), entry.getValue());
+                }
+            }
+            blockCountsByNamespace = Map.copyOf(frozenBlocks);
+        }
+        modpackIdentity = modpackIdentity == null ? ModpackInspectionPort.ModpackIdentity.EMPTY : modpackIdentity;
     }
 
     public static RuntimeKnowledgeCapture empty(long generation, String reason) {

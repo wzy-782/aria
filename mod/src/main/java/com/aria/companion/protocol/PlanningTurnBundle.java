@@ -42,10 +42,10 @@ public record PlanningTurnBundle(
         boolean externalRetrievalAvailable) {
 
     public static final int MAX_PROPOSED_ROUTES = 3;
-    public static final int MAX_ACTIVE_EVIDENCE = 32;
+    public static final int MAX_ACTIVE_EVIDENCE = 48;
     public static final int MAX_INVENTORY_ROWS = 32;
-    public static final int MAX_EXTERNAL_DOCUMENTS = 6;
-    public static final int MAX_TOOL_HISTORY = 12;
+    public static final int MAX_EXTERNAL_DOCUMENTS = 10;
+    public static final int MAX_TOOL_HISTORY = 24;
 
     public PlanningTurnBundle {
         companionId = PlanningCompanionId.fromId(companionId).id();

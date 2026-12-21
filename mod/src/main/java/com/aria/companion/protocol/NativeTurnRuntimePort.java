@@ -87,4 +87,9 @@ public interface NativeTurnRuntimePort {
      * before persisted planning memory for blank-companion ordinary turns.
      */
     default void setActiveCompanionPort(ActiveCompanionPort port) {}
+
+    /** Returns the opt-in, session-scoped diagnostic turn-trace port (defaults to {@link TurnTracePort#NONE}). */
+    default TurnTracePort turnTracePort() {
+        return TurnTracePort.NONE;
+    }
 }

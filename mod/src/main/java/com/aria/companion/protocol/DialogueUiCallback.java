@@ -21,4 +21,7 @@ public interface DialogueUiCallback {
     default void onMoodChanged(CompanionMood mood, String reason) {}
 
     default void onCompanionModeChanged(AllowedActionType mode) {}
+
+    /** Optional live status update (for example active tool-round progress) for an in-flight turn. */
+    default void onTurnStatus(String requestId, String statusText) {}
 }

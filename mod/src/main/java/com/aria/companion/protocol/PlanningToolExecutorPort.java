@@ -18,18 +18,18 @@ public interface PlanningToolExecutorPort {
             int maxEvidenceItems,
             int maxContextBytes) {
 
-        public static final int DEFAULT_MAX_MODEL_ROUNDS = 3;
-        public static final int DEFAULT_MAX_TOOL_CALLS = 6;
-        public static final int DEFAULT_MAX_EXTERNAL_RETRIEVALS = 2;
-        public static final int DEFAULT_MAX_EVIDENCE_ITEMS = 32;
-        public static final int DEFAULT_MAX_CONTEXT_BYTES = 16_384;
+        public static final int DEFAULT_MAX_MODEL_ROUNDS = 6;
+        public static final int DEFAULT_MAX_TOOL_CALLS = 16;
+        public static final int DEFAULT_MAX_EXTERNAL_RETRIEVALS = 4;
+        public static final int DEFAULT_MAX_EVIDENCE_ITEMS = 48;
+        public static final int DEFAULT_MAX_CONTEXT_BYTES = 65_536;
 
         public PlanningLoopConfig {
-            maxModelRounds = Math.max(1, Math.min(5, maxModelRounds));
-            maxToolCalls = Math.max(0, Math.min(12, maxToolCalls));
-            maxExternalRetrievals = Math.max(0, Math.min(4, maxExternalRetrievals));
-            maxEvidenceItems = Math.max(8, Math.min(48, maxEvidenceItems));
-            maxContextBytes = Math.max(4_096, Math.min(32_768, maxContextBytes));
+            maxModelRounds = Math.max(1, Math.min(10, maxModelRounds));
+            maxToolCalls = Math.max(0, Math.min(24, maxToolCalls));
+            maxExternalRetrievals = Math.max(0, Math.min(8, maxExternalRetrievals));
+            maxEvidenceItems = Math.max(8, Math.min(64, maxEvidenceItems));
+            maxContextBytes = Math.max(4_096, Math.min(131_072, maxContextBytes));
         }
 
         public static PlanningLoopConfig defaults() {
@@ -111,6 +111,14 @@ public interface PlanningToolExecutorPort {
     List<String> availableToolNames();
 
     boolean isExternalRetrievalAvailable();
+
+    /**
+     * Optional compact, non-secret modpack overview (pack name/version if known, mod counts,
+     * registered dimensions, and top content mod names) for agent-turn silent context.
+     */
+    default String compactModpackBrief() {
+        return "";
+    }
 
     PlanningToolResult executeTool(
             PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken);

@@ -3,14 +3,12 @@ package com.aria.companion.protocol;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
- * Bounded tool-loop state carried across rounds on ordinary (non-planning) cloud turns.
- *
- * <p>Allows ordinary gameplay questions ("这是什么？", "这个有什么用？", "这个生物危险吗？") to reuse
- * the exact same bounded read-only tool loop in {@code JavaTurnRuntime} as planning turns without
- * activating goal persistence or planning route generation.
+ * Bounded tool-loop state carried across rounds on cloud turns (both ordinary agent turns and,
+ * for ordered native tool-call transcripts and round controls, planning turns).
  */
 public record TurnToolContext(
         boolean toolsEnabled,
@@ -20,11 +18,63 @@ public record TurnToolContext(
         List<PlanningToolResult> toolHistory,
         int roundsExecuted,
         int externalRetrievalsExecuted,
-        List<String> guardNotes) {
+        List<String> guardNotes,
+        List<ToolRound> rounds,
+        boolean finalRound,
+        String continuationHint,
+        String modpackBrief,
+        String reasoningEffortCap) {
 
-    public static final int MAX_LOCAL_EVIDENCE = 24;
-    public static final int MAX_EXTERNAL_DOCUMENTS = 6;
-    public static final int MAX_TOOL_HISTORY = 12;
+    public static final int MAX_LOCAL_EVIDENCE = 48;
+    public static final int MAX_EXTERNAL_DOCUMENTS = 10;
+    public static final int MAX_TOOL_HISTORY = 24;
+    public static final int MAX_ROUNDS = 10;
+    public static final int MAX_ASSISTANT_CONTENT_CHARS = 2_000;
+    public static final int MAX_CONTINUATION_HINT_CHARS = 600;
+    public static final int MAX_MODPACK_BRIEF_CHARS = 1_200;
+
+    private static final Set<String> UNTRUSTED_LOCAL_KINDS =
+            Set.of("public_guide", "mod_data", "mod_behavior");
+
+    /** One ordered model-request / tool-results turn for native {@code assistant(tool_calls)} replay. */
+    public record ToolRound(
+            String assistantContent,
+            List<PlanningToolRequest> requests,
+            List<PlanningToolResult> results,
+            boolean nativeCalls) {
+
+        public ToolRound {
+            assistantContent = boundText(assistantContent, MAX_ASSISTANT_CONTENT_CHARS);
+            requests = requests == null ? List.of() : List.copyOf(requests);
+            results = results == null ? List.of() : List.copyOf(results);
+        }
+    }
+
+    /** Backward-compatible 8-argument constructor. */
+    public TurnToolContext(
+            boolean toolsEnabled,
+            boolean externalRetrievalAvailable,
+            List<PlanningEvidenceItem> addedLocalEvidence,
+            List<ExternalDocumentEvidence> externalDocuments,
+            List<PlanningToolResult> toolHistory,
+            int roundsExecuted,
+            int externalRetrievalsExecuted,
+            List<String> guardNotes) {
+        this(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                List.of(),
+                false,
+                "",
+                "",
+                "");
+    }
 
     public TurnToolContext {
         addedLocalEvidence = boundList(addedLocalEvidence, MAX_LOCAL_EVIDENCE);
@@ -33,6 +83,10 @@ public record TurnToolContext(
         roundsExecuted = Math.max(0, roundsExecuted);
         externalRetrievalsExecuted = Math.max(0, externalRetrievalsExecuted);
         guardNotes = guardNotes == null ? List.of() : List.copyOf(guardNotes);
+        rounds = boundTail(rounds, MAX_ROUNDS);
+        continuationHint = boundText(continuationHint, MAX_CONTINUATION_HINT_CHARS);
+        modpackBrief = boundText(modpackBrief, MAX_MODPACK_BRIEF_CHARS);
+        reasoningEffortCap = normalizeEffortCap(reasoningEffortCap);
     }
 
     public static TurnToolContext initial(boolean toolsEnabled, boolean externalRetrievalAvailable) {
@@ -102,12 +156,116 @@ public record TurnToolContext(
                 mergedHistory,
                 Math.max(roundsExecuted, roundNumber),
                 Math.max(externalRetrievalsExecuted, totalExternalRetrievals),
-                mergedNotes);
+                mergedNotes,
+                rounds,
+                finalRound,
+                continuationHint,
+                modpackBrief,
+                reasoningEffortCap);
+    }
+
+    public TurnToolContext withAppendedRound(ToolRound round) {
+        if (round == null) {
+            return this;
+        }
+        List<ToolRound> merged = new ArrayList<>(rounds);
+        merged.add(round);
+        return new TurnToolContext(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                merged,
+                finalRound,
+                "",
+                modpackBrief,
+                reasoningEffortCap);
+    }
+
+    public TurnToolContext withFinalRound(boolean nextFinalRound) {
+        if (this.finalRound == nextFinalRound) {
+            return this;
+        }
+        return new TurnToolContext(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                rounds,
+                nextFinalRound,
+                continuationHint,
+                modpackBrief,
+                reasoningEffortCap);
+    }
+
+    public TurnToolContext withContinuationHint(String nextHint) {
+        return new TurnToolContext(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                rounds,
+                finalRound,
+                nextHint,
+                modpackBrief,
+                reasoningEffortCap);
+    }
+
+    public TurnToolContext withModpackBrief(String nextBrief) {
+        return new TurnToolContext(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                rounds,
+                finalRound,
+                continuationHint,
+                nextBrief,
+                reasoningEffortCap);
+    }
+
+    public TurnToolContext withReasoningEffortCap(String nextCap) {
+        return new TurnToolContext(
+                toolsEnabled,
+                externalRetrievalAvailable,
+                addedLocalEvidence,
+                externalDocuments,
+                toolHistory,
+                roundsExecuted,
+                externalRetrievalsExecuted,
+                guardNotes,
+                rounds,
+                finalRound,
+                continuationHint,
+                modpackBrief,
+                nextCap);
     }
 
     /** Local pack prose is as untrusted as a downloaded article, but is not a network request. */
     public boolean hasGuideText() {
         return addedLocalEvidence.stream().anyMatch(item -> "public_guide".equals(item.kind()));
+    }
+
+    /** True when any untrusted local guide, mod datapack JSON, or bytecode summary entered this turn. */
+    public boolean hasUntrustedLocalData() {
+        return addedLocalEvidence.stream().anyMatch(item -> UNTRUSTED_LOCAL_KINDS.contains(item.kind()))
+                || toolHistory.stream().anyMatch(PlanningToolResult::untrustedDocument);
     }
 
     public TurnToolContext withGuardNote(String note) {
@@ -124,7 +282,35 @@ public record TurnToolContext(
                 toolHistory,
                 roundsExecuted,
                 externalRetrievalsExecuted,
-                merged);
+                merged,
+                rounds,
+                finalRound,
+                continuationHint,
+                modpackBrief,
+                reasoningEffortCap);
+    }
+
+    private static String normalizeEffortCap(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        return switch (lower) {
+            case "none", "low", "medium" -> lower;
+            default -> "";
+        };
+    }
+
+    private static String boundText(String raw, int maxChars) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() <= maxChars) {
+            return trimmed;
+        }
+        int end = Character.isHighSurrogate(trimmed.charAt(maxChars - 1)) ? maxChars - 1 : maxChars;
+        return trimmed.substring(0, end);
     }
 
     private static <T> List<T> boundList(List<T> source, int max) {
@@ -132,5 +318,14 @@ public record TurnToolContext(
             return List.of();
         }
         return source.size() <= max ? List.copyOf(source) : List.copyOf(source.subList(0, max));
+    }
+
+    private static <T> List<T> boundTail(List<T> source, int max) {
+        if (source == null || source.isEmpty()) {
+            return List.of();
+        }
+        return source.size() <= max
+                ? List.copyOf(source)
+                : List.copyOf(source.subList(source.size() - max, source.size()));
     }
 }

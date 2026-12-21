@@ -365,6 +365,12 @@ public final class AriaProtocolModels {
         public transient List<AiRouteProposal> proposedAiRoutes;
         /** Optional validated, untrusted memory-update proposals (never read from wire JSON). */
         public transient List<MemoryUpdateProposal> memoryUpdates;
+        /** Provider finish_reason for this round, e.g. stop/tool_calls/length (never read from wire JSON). */
+        public transient String finishReason;
+        /** Secret-redacted, bounded raw assistant content for opt-in turn tracing (never read from wire JSON). */
+        public transient String rawModelContent;
+        /** True when {@link #requestedPlanningTools} originated from native {@code message.tool_calls}. */
+        public transient boolean nativeToolCalls;
     }
 
     public static final class ActionResultReport {

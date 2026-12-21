@@ -11,10 +11,18 @@ public record ConversationHistoryEntry(
         String text,
         String narration,
         long timestampMs,
-        String observedEntityId) {
+        String observedEntityId,
+        String observedMainHandId) {
+
+    public static final String MAIN_HAND_EMPTY = "empty";
 
     public ConversationHistoryEntry(String role, String speaker, String text, String narration, long timestampMs) {
-        this(role, speaker, text, narration, timestampMs, "");
+        this(role, speaker, text, narration, timestampMs, "", "");
+    }
+
+    public ConversationHistoryEntry(
+            String role, String speaker, String text, String narration, long timestampMs, String observedEntityId) {
+        this(role, speaker, text, narration, timestampMs, observedEntityId, "");
     }
 
     public static final String ROLE_USER = "user";
@@ -35,6 +43,12 @@ public record ConversationHistoryEntry(
         // Local reference only. Never copy private entity names, positions or instance UUIDs into history.
         if (!ROLE_USER.equals(role) || observedEntityId == null || observedEntityId.length() > 256
                 || !observedEntityId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) observedEntityId = "";
+        // Registry ID or "empty" only; never store custom names, NBT, or enchantments in history.
+        if (!ROLE_USER.equals(role) || observedMainHandId == null || observedMainHandId.length() > 256
+                || (!MAIN_HAND_EMPTY.equals(observedMainHandId)
+                        && !observedMainHandId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))) {
+            observedMainHandId = "";
+        }
     }
 
     public static ConversationHistoryEntry user(String speaker, String text, long timestampMs) {

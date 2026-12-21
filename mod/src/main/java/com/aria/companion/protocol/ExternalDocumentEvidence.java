@@ -21,7 +21,7 @@ public record ExternalDocumentEvidence(
         boolean versionMismatchPossible,
         long retrievedAtMs) {
 
-    public static final int MAX_EXCERPT_CHARS = 800;
+    public static final int MAX_EXCERPT_CHARS = 2_400;
 
     public ExternalDocumentEvidence {
         docId = (docId == null || docId.isBlank()) ? "ext-doc-unnamed" : docId.trim();

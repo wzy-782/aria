@@ -14,9 +14,36 @@ public record PlanningToolResult(
         String summary,
         List<PlanningEvidenceItem> addedLocalEvidence,
         List<ExternalDocumentEvidence> addedExternalDocs,
-        List<String> guardNotes) {
+        List<String> guardNotes,
+        String content,
+        boolean untrustedDocument) {
 
     public static final int MAX_SUMMARY_CHARS = 500;
+    public static final int MAX_CONTENT_CHARS = 8_000;
+
+    public PlanningToolResult(
+            String callId,
+            String toolName,
+            boolean success,
+            boolean externalCall,
+            String statusCode,
+            String summary,
+            List<PlanningEvidenceItem> addedLocalEvidence,
+            List<ExternalDocumentEvidence> addedExternalDocs,
+            List<String> guardNotes) {
+        this(
+                callId,
+                toolName,
+                success,
+                externalCall,
+                statusCode,
+                summary,
+                addedLocalEvidence,
+                addedExternalDocs,
+                guardNotes,
+                "",
+                addedExternalDocs != null && !addedExternalDocs.isEmpty());
+    }
 
     public PlanningToolResult {
         callId = (callId == null || callId.isBlank()) ? "tool-call" : callId.trim();
@@ -29,6 +56,51 @@ public record PlanningToolResult(
         addedLocalEvidence = addedLocalEvidence == null ? List.of() : List.copyOf(addedLocalEvidence);
         addedExternalDocs = addedExternalDocs == null ? List.of() : List.copyOf(addedExternalDocs);
         guardNotes = guardNotes == null ? List.of() : List.copyOf(guardNotes);
+        content = content == null ? "" : content.trim();
+        if (content.length() > MAX_CONTENT_CHARS) {
+            int end = Character.isHighSurrogate(content.charAt(MAX_CONTENT_CHARS - 1))
+                    ? MAX_CONTENT_CHARS - 1
+                    : MAX_CONTENT_CHARS;
+            content = content.substring(0, end);
+        }
+        if (!addedExternalDocs.isEmpty()) {
+            untrustedDocument = true;
+        }
+    }
+
+    /** Full readable tool payload for the model, falling back to {@link #summary()} when unset. */
+    public String effectiveContent() {
+        return content.isEmpty() ? summary : content;
+    }
+
+    public PlanningToolResult withContent(String nextContent, boolean nextUntrustedDocument) {
+        return new PlanningToolResult(
+                callId,
+                toolName,
+                success,
+                externalCall,
+                statusCode,
+                summary,
+                addedLocalEvidence,
+                addedExternalDocs,
+                guardNotes,
+                nextContent,
+                untrustedDocument || nextUntrustedDocument);
+    }
+
+    public PlanningToolResult withCallId(String nextCallId) {
+        return new PlanningToolResult(
+                nextCallId,
+                toolName,
+                success,
+                externalCall,
+                statusCode,
+                summary,
+                addedLocalEvidence,
+                addedExternalDocs,
+                guardNotes,
+                content,
+                untrustedDocument);
     }
 
     public static PlanningToolResult rejected(

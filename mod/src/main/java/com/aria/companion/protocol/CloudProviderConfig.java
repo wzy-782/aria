@@ -19,10 +19,10 @@ public record CloudProviderConfig(
 
     public static final int MIN_TIMEOUT_MS = 1_000;
     public static final int MAX_TIMEOUT_MS = 120_000;
-    public static final int DEFAULT_TIMEOUT_MS = 45_000;
+    public static final int DEFAULT_TIMEOUT_MS = 90_000;
     public static final int MIN_MAX_OUTPUT_TOKENS = 64;
     public static final int MAX_MAX_OUTPUT_TOKENS = 16_384;
-    public static final int DEFAULT_MAX_OUTPUT_TOKENS = 2_048;
+    public static final int DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
     public static final int MAX_MODEL_ID_LENGTH = 128;
     public static final int MAX_URL_LENGTH = 512;
 

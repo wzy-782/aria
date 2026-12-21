@@ -91,6 +91,101 @@ public interface ModpackKnowledgePort {
         return ModOwnershipResolution.unknown("mod_catalog_unavailable");
     }
 
+    default ModpackInspectionPort.ModpackOverview getModpackOverview(int maxTopMods) {
+        List<InstalledModMetadata> mods = listInstalledMods();
+        KnowledgeMetrics metrics = getMetrics();
+        boolean ready = metrics != null && metrics.indexReady();
+        if ((mods == null || mods.isEmpty()) && !ready) {
+            return ModpackInspectionPort.ModpackOverview.EMPTY;
+        }
+        List<InstalledModMetadata> safeMods = mods == null ? List.of() : mods;
+        String mcVer = "";
+        String loader = "";
+        int cap = Math.max(1, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, maxTopMods <= 0 ? 40 : maxTopMods));
+        List<ModpackInspectionPort.ModSummary> summaries = new java.util.ArrayList<>();
+        for (InstalledModMetadata mod : safeMods) {
+            if (mod == null || mod.modId().isEmpty()) {
+                continue;
+            }
+            if (mcVer.isEmpty() && !mod.minecraftVersion().isEmpty()) {
+                mcVer = mod.minecraftVersion();
+            }
+            if (loader.isEmpty() && !mod.loader().isEmpty()) {
+                loader = mod.loader();
+            }
+            if (summaries.size() < cap) {
+                summaries.add(new ModpackInspectionPort.ModSummary(
+                        mod.modId(), mod.displayName(), mod.version(), mod.description(), 0, 0, 0, 0, 0, false));
+            }
+        }
+        return new ModpackInspectionPort.ModpackOverview(
+                ModpackInspectionPort.ModpackIdentity.EMPTY,
+                mcVer,
+                loader,
+                safeMods.size(),
+                0,
+                safeMods.size(),
+                metrics == null ? 0 : metrics.indexedItemCount(),
+                0,
+                metrics == null ? 0 : metrics.indexedRecipeCount(),
+                listDimensions(),
+                summaries,
+                ready);
+    }
+
+    default ModpackInspectionPort.Page<ModpackInspectionPort.ModSummary> searchMods(
+            String query, boolean contentOnly, int offset, int limit) {
+        List<InstalledModMetadata> mods = listInstalledMods();
+        if (mods == null || mods.isEmpty()) {
+            return ModpackInspectionPort.Page.empty(offset, limit);
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        List<ModpackInspectionPort.ModSummary> matched = new java.util.ArrayList<>();
+        for (InstalledModMetadata mod : mods) {
+            if (mod == null || mod.modId().isEmpty()) {
+                continue;
+            }
+            if (!q.isEmpty()
+                    && !mod.modId().contains(q)
+                    && !mod.displayName().toLowerCase(java.util.Locale.ROOT).contains(q)
+                    && !mod.description().toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                continue;
+            }
+            matched.add(new ModpackInspectionPort.ModSummary(
+                    mod.modId(), mod.displayName(), mod.version(), mod.description(), 0, 0, 0, 0, 0, false));
+        }
+        return ModpackInspectionPort.Page.slice(matched, offset, limit);
+    }
+
+    default List<ModpackInspectionPort.DimensionInfo> listDimensions() {
+        return List.of();
+    }
+
+    default ModpackInspectionPort.Page<ItemIdentity> searchItems(
+            String query, String modId, String tag, int offset, int limit) {
+        int safeLimit = Math.max(1, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, limit <= 0 ? 20 : limit));
+        int safeOffset = Math.max(0, offset);
+        if (query == null || query.isBlank()) {
+            return ModpackInspectionPort.Page.empty(safeOffset, safeLimit);
+        }
+        ItemLookupResult res = inspectItem(query, Math.min(ModpackInspectionPort.MAX_PAGE_LIMIT, safeOffset + safeLimit));
+        if (res == null || res.items().isEmpty()) {
+            return ModpackInspectionPort.Page.empty(safeOffset, safeLimit);
+        }
+        String normMod = modId == null ? "" : modId.trim().toLowerCase(java.util.Locale.ROOT);
+        String normTag = ItemIdentity.normalizeTagId(tag);
+        List<ItemIdentity> filtered = res.items().stream()
+                .filter(it -> normMod.isEmpty() || normMod.equals(it.namespace()))
+                .filter(it -> normTag.isEmpty() || it.tags().contains(normTag))
+                .toList();
+        return ModpackInspectionPort.Page.slice(filtered, safeOffset, safeLimit);
+    }
+
+    default ModpackInspectionPort.Page<ModpackInspectionPort.EntityInfo> searchEntities(
+            String query, String modId, int offset, int limit) {
+        return ModpackInspectionPort.Page.empty(offset, limit);
+    }
+
     record ItemLookupResult(
             DataFreshness freshness,
             CompletenessInfo completeness,

@@ -195,20 +195,20 @@ class ProtocolContractTest {
 
         assertEquals(1_000, CloudProviderConfig.MIN_TIMEOUT_MS);
         assertEquals(120_000, CloudProviderConfig.MAX_TIMEOUT_MS);
-        assertEquals(45_000, CloudProviderConfig.DEFAULT_TIMEOUT_MS);
+        assertEquals(90_000, CloudProviderConfig.DEFAULT_TIMEOUT_MS);
         assertEquals(64, CloudProviderConfig.MIN_MAX_OUTPUT_TOKENS);
         assertEquals(16_384, CloudProviderConfig.MAX_MAX_OUTPUT_TOKENS);
-        assertEquals(2_048, CloudProviderConfig.DEFAULT_MAX_OUTPUT_TOKENS);
+        assertEquals(8_192, CloudProviderConfig.DEFAULT_MAX_OUTPUT_TOKENS);
 
         CloudProviderConfig defaults = CloudProviderConfig.defaults();
         assertEquals("gpt-6-luna", defaults.modelId());
-        assertEquals(45_000, defaults.timeoutMs());
-        assertEquals(2_048, defaults.maxOutputTokens());
+        assertEquals(90_000, defaults.timeoutMs());
+        assertEquals(8_192, defaults.maxOutputTokens());
 
         CloudProviderConfig zeroFallback = new CloudProviderConfig(
                 CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 0, -5);
-        assertEquals(45_000, zeroFallback.timeoutMs());
-        assertEquals(2_048, zeroFallback.maxOutputTokens());
+        assertEquals(90_000, zeroFallback.timeoutMs());
+        assertEquals(8_192, zeroFallback.maxOutputTokens());
 
         CloudProviderConfig lowClamped = new CloudProviderConfig(
                 CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 100, 10);
@@ -526,9 +526,47 @@ class ProtocolContractTest {
         assertTrue(unavail.documents().isEmpty());
 
         PlanningToolExecutorPort.PlanningLoopConfig defaults = PlanningToolExecutorPort.PlanningLoopConfig.defaults();
-        assertEquals(3, defaults.maxModelRounds());
-        assertEquals(6, defaults.maxToolCalls());
-        assertEquals(2, defaults.maxExternalRetrievals());
+        assertEquals(6, defaults.maxModelRounds());
+        assertEquals(16, defaults.maxToolCalls());
+        assertEquals(4, defaults.maxExternalRetrievals());
+        assertEquals(48, defaults.maxEvidenceItems());
+        assertEquals(65_536, defaults.maxContextBytes());
+        PlanningToolExecutorPort.PlanningLoopConfig clamped =
+                new PlanningToolExecutorPort.PlanningLoopConfig(99, 99, 99, 99, 999_999);
+        assertEquals(10, clamped.maxModelRounds());
+        assertEquals(24, clamped.maxToolCalls());
+        assertEquals(8, clamped.maxExternalRetrievals());
+        assertEquals(64, clamped.maxEvidenceItems());
+        assertEquals(131_072, clamped.maxContextBytes());
+        assertEquals(2_400, ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
+
+        PlanningToolResult rich = new PlanningToolResult(
+                "call_1", "search_mods", true, false, "OK", "short", List.of(), List.of(), List.of())
+                .withContent("full payload", false)
+                .withCallId("call_2");
+        assertEquals("call_2", rich.callId());
+        assertEquals("full payload", rich.effectiveContent());
+        assertFalse(rich.untrustedDocument());
+
+        TurnToolContext ctx = TurnToolContext.initial(true, false)
+                .withRoundResults(List.of(), List.of(), List.of(rich.withContent("json", true)), 1, 0, List.of());
+        assertFalse(ctx.hasGuideText());
+        assertTrue(ctx.hasUntrustedLocalData());
+
+        ConversationHistoryEntry userSwap = new ConversationHistoryEntry(
+                ConversationHistoryEntry.ROLE_USER, "Player", "hi", null, 10L, "", "minecraft:bread");
+        assertEquals("minecraft:bread", userSwap.observedMainHandId());
+        ConversationHistoryEntry userEmpty = new ConversationHistoryEntry(
+                ConversationHistoryEntry.ROLE_USER, "Player", "hi", null, 11L, "", "empty");
+        assertEquals("empty", userEmpty.observedMainHandId());
+        ConversationHistoryEntry userBad = new ConversationHistoryEntry(
+                ConversationHistoryEntry.ROLE_USER, "Player", "hi", null, 12L, "", "My Custom Sword");
+        assertEquals("", userBad.observedMainHandId());
+
+        ModpackInspectionPort.Page<String> page = ModpackInspectionPort.Page.slice(List.of("a", "b", "c"), 1, 1);
+        assertEquals(List.of("b"), page.items());
+        assertEquals(3, page.totalMatched());
+        assertTrue(page.hasMore());
 
         PlannedRouteCandidate legacy = new PlannedRouteCandidate(
                 "legacy-route",
