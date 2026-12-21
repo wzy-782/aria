@@ -136,9 +136,17 @@ final class CloudPromptAssembler {
      * Effective wire protocol parameters for a single Chat Completions request attempt.
      */
     record RequestProtocolOptions(
-            boolean useMaxCompletionTokens, String reasoningEffortOrNull, boolean useNativeTools) {
+            boolean useMaxCompletionTokens,
+            String reasoningEffortOrNull,
+            boolean useNativeTools,
+            boolean useResponsesApi) {
         RequestProtocolOptions(boolean useMaxCompletionTokens, String reasoningEffortOrNull) {
-            this(useMaxCompletionTokens, reasoningEffortOrNull, true);
+            this(useMaxCompletionTokens, reasoningEffortOrNull, true, false);
+        }
+
+        RequestProtocolOptions(
+                boolean useMaxCompletionTokens, String reasoningEffortOrNull, boolean useNativeTools) {
+            this(useMaxCompletionTokens, reasoningEffortOrNull, useNativeTools, false);
         }
 
         RequestProtocolOptions {
