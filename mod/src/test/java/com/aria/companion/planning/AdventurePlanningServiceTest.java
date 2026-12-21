@@ -85,7 +85,7 @@ class AdventurePlanningServiceTest {
         var scene = basicCarriedContext(List.of()).withPerceptions(null, null, "minecraft:plains")
                 .withLocationContext("平原", List.of(), "正午", "晴朗");
         try {
-            for (String text : List.of("我应该去哪？", "咱们现在先干啥呀？", "我完全不知道该怎么玩",
+            for (String text : List.of("我应该去哪？", "我也不知道我要去哪里。", "咱们现在先干啥呀？", "我完全不知道该怎么玩",
                     "这个整合包我完全不会玩", "帮我定一个现在能做的游戏目标", "新开了个档，我该从哪儿入手？",
                     "我现在能做什么？", "我们接下来干嘛？", "Where should we go next?")) {
                 var facts = evidence.resolveEvidence(SESSION, text, scene);
