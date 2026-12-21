@@ -31,6 +31,7 @@ import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.TurnEvidenceProvider;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnPlanningProvider;
+import com.aria.companion.protocol.TurnTracePort;
 import com.aria.companion.runtime.JavaTurnRuntime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -303,6 +304,14 @@ public final class AriaBridgeService implements DialogueActionPort {
     public PlanningMemoryPort getPlanningMemoryPort() {
         TurnPlanningProvider provider = this.turnPlanningProvider;
         return provider == null ? null : provider.memoryPort();
+    }
+
+    public TurnTracePort getTurnTracePort() {
+        if (nativeRuntime == null) {
+            return TurnTracePort.NONE;
+        }
+        TurnTracePort port = nativeRuntime.turnTracePort();
+        return port == null ? TurnTracePort.NONE : port;
     }
 
     public void onSessionStarted(SessionContext newSession) {
@@ -2681,6 +2690,27 @@ public final class AriaBridgeService implements DialogueActionPort {
                 notifyUi(cb -> {
                     if (Objects.equals(activeSession.get(), session)) {
                         cb.onCompanionModeChanged(mode);
+                    }
+                });
+            }
+
+            @Override
+            public void onTurnStatus(String requestId, String statusText) {
+                if (shutdownFlag.get() || requestId == null || requestId.isBlank()) {
+                    return;
+                }
+                ActiveTurn inFlight = activeTurn.get();
+                if (inFlight == null
+                        || !requestId.equals(inFlight.requestId)
+                        || inFlight.terminalDelivered.get()
+                        || !isTurnStillActive(inFlight)) {
+                    return;
+                }
+                notifyUi(cb -> {
+                    if (!shutdownFlag.get()
+                            && !inFlight.terminalDelivered.get()
+                            && isTurnStillActive(inFlight)) {
+                        cb.onTurnStatus(requestId, statusText);
                     }
                 });
             }

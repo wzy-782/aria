@@ -318,11 +318,14 @@ public final class RuntimeRegistryAndRecipeCapture {
             throw new IllegalStateException(
                     "RuntimeRegistryAndRecipeCapture.startIncrementalCapture must run on the server thread");
         }
-        return startIncrementalCaptureFrom(
+        return new IncrementalCaptureSession(
                 server.getRecipeManager(),
                 server.registryAccess(),
                 server.getResourceManager(),
-                generation);
+                generation,
+                null,
+                null,
+                server);
     }
 
     /**
@@ -361,6 +364,7 @@ public final class RuntimeRegistryAndRecipeCapture {
         private ResourceManager resourceManager;
         private final List<ExtractedHolderRecord> holderRecordsOut;
         private final List<InstalledModMetadata> installedModsOverride;
+        private MinecraftServer server;
 
         private final List<String> unknownReasons = new ArrayList<>();
         private final Set<String> unsupportedCategories = new TreeSet<>();
@@ -438,6 +442,17 @@ public final class RuntimeRegistryAndRecipeCapture {
                 long generation,
                 List<ExtractedHolderRecord> holderRecordsOut,
                 List<InstalledModMetadata> installedModsOverride) {
+            this(recipeManager, registries, resourceManager, generation, holderRecordsOut, installedModsOverride, null);
+        }
+
+        private IncrementalCaptureSession(
+                RecipeManager recipeManager,
+                HolderLookup.Provider registries,
+                ResourceManager resourceManager,
+                long generation,
+                List<ExtractedHolderRecord> holderRecordsOut,
+                List<InstalledModMetadata> installedModsOverride,
+                MinecraftServer server) {
             this.generation = generation;
             this.capturedAtMs = System.currentTimeMillis();
             this.recipeManager = recipeManager;
@@ -445,6 +460,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             this.resourceManager = resourceManager;
             this.holderRecordsOut = holderRecordsOut;
             this.installedModsOverride = installedModsOverride;
+            this.server = server;
             this.displayNameById = new LinkedHashMap<>(Math.max(16, BuiltInRegistries.ITEM.size() * 2));
             this.captureCtx = new RecipeCaptureContext(registries, this.displayNameById);
         }
@@ -1025,7 +1041,11 @@ public final class RuntimeRegistryAndRecipeCapture {
                     List.copyOf(unsupportedCategories),
                     complete,
                     unknownReasons,
-                    installedMods);
+                    installedMods,
+                    ModpackCatalogCapture.captureEntities(),
+                    ModpackCatalogCapture.captureDimensions(server, registries),
+                    ModpackCatalogCapture.captureBlockCountsByNamespace(),
+                    ModpackCatalogCapture.detectModpackIdentity());
             cumulativeStepNanos += Math.max(0L, System.nanoTime() - sliceStartNs);
             lastCaptureWorkStats = captureCtx.snapshotStats();
             lastCaptureDurationNs = cumulativeStepNanos;
@@ -1038,6 +1058,7 @@ public final class RuntimeRegistryAndRecipeCapture {
         private void releaseTransientReferences() {
             recipeManager = null;
             resourceManager = null;
+            server = null;
             sortedHolders = List.of();
             provenances = null;
             cachedRecords = null;
@@ -1064,11 +1085,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             throw new IllegalStateException(
                     "RuntimeRegistryAndRecipeCapture.captureOnServerThread must run on the server thread");
         }
-        return captureFrom(
-                server.getRecipeManager(),
-                server.registryAccess(),
-                server.getResourceManager(),
-                generation);
+        return startIncrementalCapture(server, generation).completeSynchronously();
     }
 
     public static RuntimeKnowledgeCapture captureFrom(

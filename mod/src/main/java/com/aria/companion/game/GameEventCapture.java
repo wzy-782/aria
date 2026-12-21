@@ -29,6 +29,8 @@ import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SharedMemoryEntry;
 import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.TurnGameContextCapture;
+import com.aria.companion.protocol.TurnTracePort;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -137,6 +139,7 @@ public final class GameEventCapture {
     private volatile ExplorationObservationRecorder explorationRecorder;
     private volatile SharedMemoryPort sharedMemoryPort;
     private volatile PlanningMemoryPort planningMemoryPort;
+    private volatile TurnTracePort turnTracePort;
     private volatile Path memoryExportDir;
     private volatile Consumer<RuntimeKnowledgeCapture> knowledgeCaptureListener;
     private volatile RuntimeKnowledgeCapture latestKnowledgeCapture;
@@ -214,6 +217,14 @@ public final class GameEventCapture {
 
     public PlanningMemoryPort getPlanningMemoryPort() {
         return resolvePlanningMemoryPort();
+    }
+
+    public void setTurnTracePort(TurnTracePort turnTracePort) {
+        this.turnTracePort = turnTracePort;
+    }
+
+    public TurnTracePort getTurnTracePort() {
+        return resolveTurnTracePort();
     }
 
     public void setMemoryExportDir(Path memoryExportDir) {
@@ -1214,7 +1225,11 @@ public final class GameEventCapture {
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(
+        registerCommands(event.getDispatcher());
+    }
+
+    void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(
                 Commands.literal("aria")
                         .then(Commands.literal("summon").executes(ctx -> executeSummon(ctx.getSource())))
                         .then(Commands.literal("follow").executes(ctx -> executeFollow(ctx.getSource())))
@@ -1239,6 +1254,18 @@ public final class GameEventCapture {
                                         .executes(ctx -> executeMemoryResetPrompt(ctx.getSource()))
                                         .then(Commands.literal("confirm")
                                                 .executes(ctx -> executeMemoryResetConfirm(ctx.getSource())))))
+                        .then(Commands.literal("trace")
+                                .executes(ctx -> executeTraceStatus(ctx.getSource()))
+                                .then(Commands.literal("status")
+                                        .executes(ctx -> executeTraceStatus(ctx.getSource())))
+                                .then(Commands.literal("on")
+                                        .executes(ctx -> executeTraceToggle(ctx.getSource(), true)))
+                                .then(Commands.literal("off")
+                                        .executes(ctx -> executeTraceToggle(ctx.getSource(), false)))
+                                .then(Commands.literal("clear")
+                                        .executes(ctx -> executeTraceClear(ctx.getSource())))
+                                .then(Commands.literal("export")
+                                        .executes(ctx -> executeTraceExport(ctx.getSource()))))
                         .then(Commands.literal("character")
                                 .executes(ctx -> executeCharacterShow(ctx.getSource()))
                                 .then(Commands.literal("aria")
@@ -1625,6 +1652,145 @@ public final class GameEventCapture {
         return 1;
     }
 
+    private int executeTraceStatus(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        AriaWorldData worldData = AriaWorldData.get(player.serverLevel().getServer());
+        return runTraceStatus(resolveStrictMemorySession(player, worldData), player::sendSystemMessage);
+    }
+
+    private int executeTraceToggle(CommandSourceStack source, boolean enabled) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        AriaWorldData worldData = AriaWorldData.get(player.serverLevel().getServer());
+        return runTraceToggle(resolveStrictMemorySession(player, worldData), enabled, player::sendSystemMessage);
+    }
+
+    private int executeTraceClear(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        AriaWorldData worldData = AriaWorldData.get(player.serverLevel().getServer());
+        return runTraceClear(resolveStrictMemorySession(player, worldData), player::sendSystemMessage);
+    }
+
+    private int executeTraceExport(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        AriaWorldData worldData = AriaWorldData.get(player.serverLevel().getServer());
+        return runTraceExport(resolveStrictMemorySession(player, worldData), player::sendSystemMessage);
+    }
+
+    int runTraceStatus(SessionContext session, Consumer<Component> out) {
+        if (session == null) {
+            return 0;
+        }
+        TurnTracePort.TraceStatus status = resolveTurnTracePort().status(session);
+        if (status == null) {
+            status = new TurnTracePort.TraceStatus(false, 0, 0, false);
+        }
+        out.accept(Component.translatableWithFallback(
+                "message.aria.trace_status",
+                "诊断追踪：状态 %s · 已记录 %s/%s 轮 · -Daria.trace=true：%s。",
+                traceStateComponent(status.enabled()),
+                status.recordedTurns(),
+                status.maxTurns(),
+                traceStateComponent(status.propertyEnabled())));
+        return 1;
+    }
+
+    int runTraceToggle(SessionContext session, boolean enabled, Consumer<Component> out) {
+        if (session == null) {
+            return 0;
+        }
+        TurnTracePort port = resolveTurnTracePort();
+        if (port == TurnTracePort.NONE) {
+            out.accept(traceUnavailableComponent());
+            return 0;
+        }
+        port.setEnabled(enabled);
+        out.accept(enabled
+                ? Component.translatableWithFallback(
+                        "message.aria.trace_enabled",
+                        "已开启诊断追踪（仅保存在内存中并自动脱敏，仅在执行 /aria trace export 时写入磁盘）。")
+                : Component.translatableWithFallback(
+                        "message.aria.trace_disabled",
+                        "已关闭诊断追踪。"));
+        return 1;
+    }
+
+    int runTraceClear(SessionContext session, Consumer<Component> out) {
+        if (session == null) {
+            return 0;
+        }
+        TurnTracePort port = resolveTurnTracePort();
+        if (port == TurnTracePort.NONE) {
+            out.accept(traceUnavailableComponent());
+            return 0;
+        }
+        port.clear(session);
+        out.accept(Component.translatableWithFallback(
+                "message.aria.trace_cleared",
+                "已清除当前会话的诊断追踪记录。"));
+        return 1;
+    }
+
+    int runTraceExport(SessionContext session, Consumer<Component> out) {
+        if (session == null) {
+            out.accept(traceExportFailedComponent());
+            return 0;
+        }
+        try {
+            TurnTracePort.ExportResult result = resolveTurnTracePort().export(resolveMemoryExportDir(), session);
+            if (result == null || result.filePath() == null || result.filePath().getFileName() == null) {
+                throw new IOException("missing_export_filename");
+            }
+            String fileName = result.filePath().getFileName().toString();
+            if (fileName.isBlank()) {
+                throw new IOException("blank_export_filename");
+            }
+            out.accept(Component.translatableWithFallback(
+                    "message.aria.trace_exported",
+                    "已导出 %s 轮诊断追踪记录至 %s。",
+                    result.turnCount(),
+                    ScopedMemoryExporter.RELATIVE_EXPORT_PREFIX + fileName));
+            return 1;
+        } catch (IOException | RuntimeException ex) {
+            LOGGER.warn("Failed to export turn trace: {}", ex.getClass().getSimpleName());
+            out.accept(traceExportFailedComponent());
+            return 0;
+        }
+    }
+
+    private static Component traceStateComponent(boolean on) {
+        return on
+                ? Component.translatableWithFallback("message.aria.trace_state_on", "开启")
+                : Component.translatableWithFallback("message.aria.trace_state_off", "关闭");
+    }
+
+    private static Component traceUnavailableComponent() {
+        return Component.translatableWithFallback(
+                "message.aria.trace_unavailable",
+                "当前运行模式下诊断追踪不可用。");
+    }
+
+    private static Component traceExportFailedComponent() {
+        return Component.translatableWithFallback(
+                "message.aria.trace_export_failed",
+                "导出诊断追踪记录失败，请检查当前会话、本地存储空间或日志。");
+    }
+
     private SessionContext resolveStrictMemorySession(ServerPlayer player, AriaWorldData worldData) {
         SessionContext existing = resolvePlayerSession(player);
         if (existing != null && existing.saveId() != null && !existing.saveId().isBlank()) {
@@ -1702,6 +1868,15 @@ public final class GameEventCapture {
     private PlanningMemoryPort resolvePlanningMemoryPort() {
         PlanningMemoryPort explicit = this.planningMemoryPort;
         return explicit != null ? explicit : bridgeService.getPlanningMemoryPort();
+    }
+
+    private TurnTracePort resolveTurnTracePort() {
+        TurnTracePort explicit = this.turnTracePort;
+        if (explicit != null) {
+            return explicit;
+        }
+        TurnTracePort fromBridge = bridgeService.getTurnTracePort();
+        return fromBridge == null ? TurnTracePort.NONE : fromBridge;
     }
 
     private Path resolveMemoryExportDir() {
