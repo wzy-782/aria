@@ -130,16 +130,61 @@ class ModpackCatalogCaptureTest {
         Files.createSymbolicLink(gameDir.resolve("config"), outsideConfig);
         Files.createSymbolicLink(gameDir.resolve("manifest.json"), outsideManifest);
 
-        // Oversized modrinth.index.json (> 64 KiB)
-        String padding = "a".repeat(ModpackCatalogCapture.MAX_MANIFEST_BYTES + 16);
+        // Oversized modrinth.index.json (> 512 KiB)
+        String padding = "a".repeat(ModpackCatalogCapture.MAX_JSON_MANIFEST_BYTES + 16);
         Files.writeString(gameDir.resolve("modrinth.index.json"),
                 "{\"name\":\"Huge\",\"versionId\":\"1\",\"pad\":\"" + padding + "\"}", StandardCharsets.UTF_8);
 
         assertEquals(ModpackIdentity.EMPTY, ModpackCatalogCapture.detectModpackIdentity(gameDir));
 
+        // Oversized bcc-common.toml (> 64 KiB) is still rejected.
+        Path bigBccDir = Files.createDirectory(tempDir.resolve("big_bcc"));
+        Files.createDirectories(bigBccDir.resolve("config"));
+        Files.writeString(bigBccDir.resolve("config/bcc-common.toml"),
+                "modpackName = \"TooBig\"\n# " + "b".repeat(ModpackCatalogCapture.MAX_MANIFEST_BYTES + 16),
+                StandardCharsets.UTF_8);
+        assertEquals(ModpackIdentity.EMPTY, ModpackCatalogCapture.detectModpackIdentity(bigBccDir));
+
         Path badDir = Files.createDirectory(tempDir.resolve("bad"));
         Files.writeString(badDir.resolve("manifest.json"), "{not-json", StandardCharsets.UTF_8);
         assertEquals(ModpackIdentity.EMPTY, ModpackCatalogCapture.detectModpackIdentity(badDir));
+    }
+
+    @Test
+    void detectModpackIdentityStreamsLarge150KiBModrinthIndexAndCachesByNormalizedDir() throws Exception {
+        Path gameDir = Files.createDirectory(tempDir.resolve("mr_150k"));
+        StringBuilder files = new StringBuilder("[");
+        String sha512 = "f".repeat(128);
+        for (int i = 0; i < 600; i++) {
+            if (i > 0) {
+                files.append(',');
+            }
+            files.append("{\"path\":\"mods/mod_").append(i)
+                    .append(".jar\",\"hashes\":{\"sha512\":\"").append(sha512)
+                    .append("\"},\"downloads\":[\"https://example.invalid/mod_").append(i)
+                    .append(".jar\"],\"fileSize\":123456}");
+        }
+        files.append(']');
+        // Put "files" before "name"/"versionId" to verify JsonReader.skipValue() handles 150 KiB manifests.
+        String json = "{\"formatVersion\":1,\"files\":" + files
+                + ",\"name\":\"Mega Pack\",\"versionId\":\"4.2.0\",\"dependencies\":{\"minecraft\":\"1.21.1\"}}";
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        assertTrue(bytes.length > 140 * 1024 && bytes.length < ModpackCatalogCapture.MAX_JSON_MANIFEST_BYTES,
+                "Expected ~150 KiB manifest, got " + bytes.length);
+        Files.write(gameDir.resolve("modrinth.index.json"), bytes);
+
+        assertNull(ModpackCatalogCapture.peekCachedModpackIdentity(gameDir));
+        ModpackIdentity first = ModpackCatalogCapture.detectModpackIdentityCached(gameDir);
+        assertEquals(new ModpackIdentity("Mega Pack", "4.2.0", "modrinth.index.json"), first);
+
+        // Overwrite with name/versionId before trailing garbage to confirm early stop on uncached call,
+        // while cached lookup stays pinned by normalized gameDir.
+        Files.writeString(gameDir.resolve("modrinth.index.json"),
+                "{\"name\":\"Updated Pack\",\"versionId\":\"5.0.0\",\"files\":[not-even-parsed",
+                StandardCharsets.UTF_8);
+        assertEquals(first, ModpackCatalogCapture.detectModpackIdentityCached(gameDir.resolve(".")));
+        assertEquals(new ModpackIdentity("Updated Pack", "5.0.0", "modrinth.index.json"),
+                ModpackCatalogCapture.detectModpackIdentity(gameDir));
     }
 
     @Test

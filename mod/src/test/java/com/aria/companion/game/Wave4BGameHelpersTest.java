@@ -11,19 +11,34 @@ import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExplorationObservation.EncounterState;
 import com.aria.companion.protocol.ExplorationObservation.ObservationKind;
 import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.InstalledModMetadata;
+import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.MemoryAttribution;
+import com.aria.companion.protocol.ModpackInspectionPort.DimensionInfo;
+import com.aria.companion.protocol.ModpackInspectionPort.EntityInfo;
+import com.aria.companion.protocol.ModpackInspectionPort.ModSummary;
+import com.aria.companion.protocol.ModpackInspectionPort.ModpackIdentity;
+import com.aria.companion.protocol.ModpackInspectionPort.ModpackOverview;
+import com.aria.companion.protocol.ModpackInspectionPort.Page;
+import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
 import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.VisibilityLevel;
+import com.aria.companion.tools.LocalModpackKnowledgeService;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class Wave4BGameHelpersTest {
 
@@ -195,6 +210,80 @@ class Wave4BGameHelpersTest {
                 "§a星刃", "minecraft:iron_sword"));
         assertEquals("星刃 [REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
                 "§a星刃 sk-123456", "minecraft:iron_sword"));
+    }
+
+    @Test
+    void asyncIndexingKnowledgePortForwardsCatalogQueriesAndResolvesIdentityOffThread(@TempDir Path tempDir)
+            throws Exception {
+        LocalModpackKnowledgeService delegate = new LocalModpackKnowledgeService();
+        try {
+            ItemIdentity blade = new ItemIdentity(
+                    "examplemod:sun_blade", "examplemod", "sun_blade", "Sun Blade", "",
+                    List.of("examplemod:blades"), true);
+            InstalledModMetadata mod = InstalledModMetadata.minimal(
+                    "examplemod", "Example Mod", "1.0.0", "1.21.1", "neoforge", true);
+            EntityInfo drake = new EntityInfo(
+                    "examplemod:sun_drake", "examplemod", "Sun Drake", "MONSTER",
+                    true, true, 1.5, 2.0, 40.0, 6.0, 0.3, 4.0, List.of());
+            DimensionInfo realm = new DimensionInfo(
+                    "examplemod:sun_realm", "examplemod", "Sun Realm",
+                    true, false, true, true, 0, 256);
+            RuntimeKnowledgeCapture cap = new RuntimeKnowledgeCapture(
+                    1L, 1_000L, List.of(blade), Map.of("examplemod:blades", List.of(blade.itemId())),
+                    List.of(), List.of(), true, List.of(), List.of(mod),
+                    List.of(drake), List.of(realm), Map.of("examplemod", 12),
+                    new ModpackIdentity("Sun Pack", "1.2", "manifest.json"));
+            delegate.updateFromCapture(cap);
+
+            ModpackKnowledgePort port = new McRegistrationHooks.AsyncIndexingKnowledgePort(delegate);
+            ModpackOverview overview = port.getModpackOverview(10);
+            assertEquals(delegate.getModpackOverview(10), overview);
+            assertTrue(overview.indexReady());
+            assertEquals("Sun Pack", overview.pack().name());
+            assertEquals(1, overview.totalEntities());
+            assertEquals(1, overview.dimensions().size());
+
+            Page<ModSummary> mods = port.searchMods("example", true, 0, 10);
+            assertEquals(delegate.searchMods("example", true, 0, 10), mods);
+            assertEquals(1, mods.items().size());
+            assertEquals(12, mods.items().get(0).blockCount());
+            assertEquals(1, mods.items().get(0).entityCount());
+            assertEquals(1, mods.items().get(0).dimensionCount());
+
+            List<DimensionInfo> dims = port.listDimensions();
+            assertEquals(delegate.listDimensions(), dims);
+            assertEquals(List.of(realm), dims);
+
+            Page<ItemIdentity> items = port.searchItems("sun", "examplemod", "examplemod:blades", 0, 10);
+            assertEquals(delegate.searchItems("sun", "examplemod", "examplemod:blades", 0, 10), items);
+            assertEquals(1, items.items().size());
+            assertEquals("examplemod:sun_blade", items.items().get(0).itemId());
+
+            Page<EntityInfo> entities = port.searchEntities("drake", "examplemod", 0, 10);
+            assertEquals(delegate.searchEntities("drake", "examplemod", 0, 10), entities);
+            assertEquals(1, entities.items().size());
+            assertEquals("examplemod:sun_drake", entities.items().get(0).entityId());
+
+            // Empty modpackIdentity is resolved off-thread once and cached for the gameDir.
+            Files.writeString(tempDir.resolve("modrinth.index.json"),
+                    "{\"name\":\"Async Pack\",\"versionId\":\"2.0\"}", StandardCharsets.UTF_8);
+            ModpackKnowledgePort dirPort = new McRegistrationHooks.AsyncIndexingKnowledgePort(delegate, () -> tempDir);
+            RuntimeKnowledgeCapture gen2 = new RuntimeKnowledgeCapture(
+                    2L, 2_000L, List.of(blade), Map.of(), List.of(), List.of(), true, List.of(),
+                    List.of(mod), List.of(), List.of(), Map.of(), ModpackIdentity.EMPTY);
+            dirPort.updateFromCapture(gen2);
+            assertEquals(2L, dirPort.requestedGeneration());
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (dirPort.publishedGeneration() < 2L && System.nanoTime() < deadline) {
+                Thread.sleep(10L);
+            }
+            assertEquals(2L, dirPort.publishedGeneration());
+            assertEquals(new ModpackIdentity("Async Pack", "2.0", "modrinth.index.json"),
+                    dirPort.getModpackOverview(10).pack());
+            assertEquals("Async Pack", ModpackCatalogCapture.peekCachedModpackIdentity(tempDir).name());
+        } finally {
+            delegate.shutdown();
+        }
     }
 
     private static ExplorationObservation obs(ObservationKind kind, String id, String companions) {

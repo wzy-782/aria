@@ -1045,7 +1045,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                     ModpackCatalogCapture.captureEntities(),
                     ModpackCatalogCapture.captureDimensions(server, registries),
                     ModpackCatalogCapture.captureBlockCountsByNamespace(),
-                    ModpackCatalogCapture.detectModpackIdentity());
+                    ModpackCatalogCapture.cachedModpackIdentityOrEmpty());
             cumulativeStepNanos += Math.max(0L, System.nanoTime() - sliceStartNs);
             lastCaptureWorkStats = captureCtx.snapshotStats();
             lastCaptureDurationNs = cumulativeStepNanos;
@@ -1085,7 +1085,8 @@ public final class RuntimeRegistryAndRecipeCapture {
             throw new IllegalStateException(
                     "RuntimeRegistryAndRecipeCapture.captureOnServerThread must run on the server thread");
         }
-        return startIncrementalCapture(server, generation).completeSynchronously();
+        RuntimeKnowledgeCapture capture = startIncrementalCapture(server, generation).completeSynchronously();
+        return ModpackCatalogCapture.withModpackIdentity(capture, ModpackCatalogCapture.detectModpackIdentityCached());
     }
 
     public static RuntimeKnowledgeCapture captureFrom(

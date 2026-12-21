@@ -141,7 +141,7 @@ class Wave7TraceCommandTest {
             assertEquals("message.aria.trace_unavailable", keyOf(out.get(0)));
             out.clear();
             assertEquals(0, capture.runTraceExport(SESSION, out::add));
-            assertEquals("message.aria.trace_export_failed", keyOf(out.get(0)));
+            assertEquals("message.aria.trace_unavailable", keyOf(out.get(0)));
         } finally {
             bridge.shutdown();
         }

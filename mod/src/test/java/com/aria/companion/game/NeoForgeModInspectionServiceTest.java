@@ -19,35 +19,55 @@ import com.google.gson.JsonParser;
 import cpw.mods.jarhandling.SecureJar;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.Tiers;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.crafting.ICustomIngredient;
+import net.neoforged.neoforge.common.crafting.IngredientType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 class NeoForgeModInspectionServiceTest {
 
@@ -55,9 +75,13 @@ class NeoForgeModInspectionServiceTest {
     private static final ResourceLocation ACCEPT_ALL_PICK_ID =
             ResourceLocation.parse("w7_inspect_test:accept_all_pick");
     private static final ResourceLocation PLAIN_ITEM_ID = ResourceLocation.parse("w7_inspect_test:plain_item");
+    private static final ResourceLocation CUSTOM_STOVE_ID = ResourceLocation.parse("w7_inspect_test:custom_stove");
+    private static final ResourceLocation PLAIN_BLOCK_ID = ResourceLocation.parse("w7_inspect_test:plain_block");
     private static final AtomicBoolean HOVER_CALLED = new AtomicBoolean(false);
+    private static final AtomicReference<ItemStack> LAST_REPAIR_ARG = new AtomicReference<>();
     private static Item phantomPickItem;
     private static Item acceptAllPickItem;
+    private static Block customStoveBlock;
 
     @TempDir
     Path tempDir;
@@ -67,12 +91,26 @@ class NeoForgeModInspectionServiceTest {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         if (!BuiltInRegistries.ITEM.containsKey(PHANTOM_PICK_ID)) {
+            if (BuiltInRegistries.BLOCK instanceof MappedRegistry<Block> mappedBlock) {
+                mappedBlock.unfreeze();
+            }
+            Block plainBlock;
+            try {
+                customStoveBlock = Registry.register(BuiltInRegistries.BLOCK, CUSTOM_STOVE_ID,
+                        new Block(BlockBehaviour.Properties.of()) {});
+                plainBlock = Registry.register(BuiltInRegistries.BLOCK, PLAIN_BLOCK_ID,
+                        new Block(BlockBehaviour.Properties.of()));
+            } finally {
+                BuiltInRegistries.BLOCK.freeze();
+            }
             if (BuiltInRegistries.ITEM instanceof MappedRegistry<Item> mapped) {
                 mapped.unfreeze();
             }
             try {
                 phantomPickItem = Registry.register(BuiltInRegistries.ITEM, PHANTOM_PICK_ID,
-                        new PickaxeItem(Tiers.IRON, new Item.Properties()) {
+                        new PickaxeItem(Tiers.IRON, new Item.Properties()
+                                .component(DataComponents.LORE,
+                                        new ItemLore(List.of(Component.literal("Ancient phantom edge"))))) {
                             @Override
                             public float getDestroySpeed(ItemStack stack, BlockState state) {
                                 if (state.is(Blocks.OBSIDIAN)) {
@@ -83,6 +121,7 @@ class NeoForgeModInspectionServiceTest {
 
                             @Override
                             public boolean isValidRepairItem(ItemStack toRepair, ItemStack repair) {
+                                LAST_REPAIR_ARG.set(repair);
                                 if (repair.is(Items.DIAMOND)) {
                                     throw new RuntimeException("bad probe");
                                 }
@@ -104,12 +143,17 @@ class NeoForgeModInspectionServiceTest {
                             }
                         });
                 Registry.register(BuiltInRegistries.ITEM, PLAIN_ITEM_ID, new Item(new Item.Properties()));
+                Registry.register(BuiltInRegistries.ITEM, CUSTOM_STOVE_ID,
+                        new BlockItem(customStoveBlock, new Item.Properties()));
+                Registry.register(BuiltInRegistries.ITEM, PLAIN_BLOCK_ID,
+                        new BlockItem(plainBlock, new Item.Properties()));
             } finally {
                 BuiltInRegistries.ITEM.freeze();
             }
         } else {
             phantomPickItem = BuiltInRegistries.ITEM.get(PHANTOM_PICK_ID);
             acceptAllPickItem = BuiltInRegistries.ITEM.get(ACCEPT_ALL_PICK_ID);
+            customStoveBlock = BuiltInRegistries.BLOCK.get(CUSTOM_STOVE_ID);
         }
     }
 
@@ -164,26 +208,38 @@ class NeoForgeModInspectionServiceTest {
         ItemMechanics elytra = svc.inspectItemMechanics("minecraft:elytra").orElseThrow();
         assertTrue(elytra.repairItems().contains("minecraft:phantom_membrane"),
                 "Expected elytra repair scan to find phantom_membrane, got " + elytra.repairItems());
+        assertTrue(elytra.repairScanPartial(),
+                "Expected repairScanPartial when non-minecraft namespaces are skipped");
+
+        ItemMechanics woodPick = svc.inspectItemMechanics("minecraft:wooden_pickaxe").orElseThrow();
+        assertFalse(woodPick.repairItems().contains("minecraft:barrier"),
+                "Empty repair tag must not surface minecraft:barrier: " + woodPick.repairItems());
     }
 
     @Test
-    void inspectItemInstanceHandlesOverriddenRepairThrowingProbesAndDedicatedServer() {
+    void inspectItemInstanceSkipsModdedHoverTextPreservesLoreAndResolvesCustomBlock() {
         NeoForgeModInspectionService svc = new NeoForgeModInspectionService(null, id -> null);
         HOVER_CALLED.set(false);
-        ItemMechanics ded = svc.inspectItemInstance(PHANTOM_PICK_ID, phantomPickItem, true);
-        assertFalse(HOVER_CALLED.get(), "Modded appendHoverText must be skipped on dedicated server");
-        assertEquals("", ded.itemClass(), "com.aria.* class names must be omitted");
-        assertEquals(20.0f, ded.miningSpeeds().get("minecraft:stone"));
-        assertFalse(ded.miningSpeeds().containsKey("minecraft:obsidian"));
-        assertEquals(List.of("minecraft:phantom_membrane"), ded.repairItems());
-        assertFalse(ded.repairItems().contains("minecraft:iron_ingot"));
+        ItemMechanics modded = svc.inspectItemInstance(PHANTOM_PICK_ID, phantomPickItem);
+        assertFalse(HOVER_CALLED.get(), "Modded appendHoverText must never run off the render thread");
+        assertEquals(List.of("lore: Ancient phantom edge"), modded.tooltips());
+        assertEquals("", modded.itemClass(), "com.aria.* class names must be omitted");
+        assertEquals(20.0f, modded.miningSpeeds().get("minecraft:stone"));
+        assertFalse(modded.miningSpeeds().containsKey("minecraft:obsidian"));
+        assertEquals(List.of("minecraft:phantom_membrane"), modded.repairItems());
+        assertFalse(modded.repairItems().contains("minecraft:iron_ingot"));
 
-        // Non-dedicated server survives throwing appendHoverText.
-        ItemMechanics nonDed = svc.inspectItemInstance(PHANTOM_PICK_ID, phantomPickItem, false);
+        ItemMechanics viaPublic = svc.inspectItemMechanics(PHANTOM_PICK_ID.toString()).orElseThrow();
+        assertFalse(HOVER_CALLED.get(), "Public inspectItemMechanics must skip modded appendHoverText");
+        assertEquals(List.of("lore: Ancient phantom edge"), viaPublic.tooltips());
+
+        // Vanilla namespace still calls appendHoverText and survives a throwing override.
+        ItemMechanics vanillaNs = svc.inspectItemInstance(
+                ResourceLocation.withDefaultNamespace("w7_hover_probe"), phantomPickItem);
         assertTrue(HOVER_CALLED.get());
-        assertNotNull(nonDed);
+        assertEquals(List.of("lore: Ancient phantom edge"), vanillaNs.tooltips());
 
-        ItemMechanics capped = svc.inspectItemInstance(ACCEPT_ALL_PICK_ID, acceptAllPickItem, true);
+        ItemMechanics capped = svc.inspectItemInstance(ACCEPT_ALL_PICK_ID, acceptAllPickItem);
         assertTrue(capped.repairScanPartial());
         assertEquals(24, capped.repairItems().size());
 
@@ -193,9 +249,110 @@ class NeoForgeModInspectionServiceTest {
         assertEquals("VANILLA_CLASS", vanilla.statusCode());
         assertEquals("net.minecraft.world.item.Item", vanilla.className());
 
+        // Vanilla BlockItem wrapping a custom Block resolves to the Block subclass (not BlockItem).
+        assertEquals(customStoveBlock.getClass().getName(),
+                NeoForgeModInspectionService.resolveItemOrBlockClass(CUSTOM_STOVE_ID));
+        assertEquals("REJECTED", svc.inspectModBehavior(CUSTOM_STOVE_ID.toString(), "", "").statusCode());
+
+        // Vanilla BlockItem wrapping a vanilla Block stays VANILLA_CLASS.
+        assertEquals(BlockItem.class.getName(),
+                NeoForgeModInspectionService.resolveItemOrBlockClass(PLAIN_BLOCK_ID));
+        assertEquals("VANILLA_CLASS", svc.inspectModBehavior(PLAIN_BLOCK_ID.toString(), "", "").statusCode());
+
         // Blank className on a modded item backed by a com.aria.* class is rejected.
         ModBehaviorSummary ariaBacked = svc.inspectModBehavior(PHANTOM_PICK_ID.toString(), "", "");
         assertEquals("REJECTED", ariaBacked.statusCode());
+    }
+
+    @Test
+    void collectIngredientRepairsAvoidsCachingCopiesStacksSkipsPlaceholdersAndReportsPartial() throws Exception {
+        Field itemStacksField = Ingredient.class.getDeclaredField("itemStacks");
+        itemStacksField.setAccessible(true);
+
+        // Empty TagValue never calls getItems(), leaves itemStacks null, and emits no barrier placeholder.
+        Ingredient emptyTag = Ingredient.of(
+                ItemTags.create(ResourceLocation.parse("w7_inspect_test:definitely_empty_tag")));
+        Set<String> out = new LinkedHashSet<>();
+        assertFalse(NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.WOODEN_PICKAXE, new ItemStack(Items.WOODEN_PICKAXE), emptyTag, false, out));
+        assertNull(itemStacksField.get(emptyTag), "Standard TagValue must not populate Ingredient.itemStacks");
+        assertTrue(out.isEmpty());
+
+        // Possibly-bound TagValue (ItemTags.PLANKS) also leaves itemStacks null and never emits barrier.
+        Ingredient planksTag = Ingredient.of(ItemTags.PLANKS);
+        Set<String> planksOut = new LinkedHashSet<>();
+        NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.WOODEN_PICKAXE, new ItemStack(Items.WOODEN_PICKAXE), planksTag, false, planksOut);
+        assertNull(itemStacksField.get(planksTag), "TagValue lookup must not populate Ingredient.itemStacks");
+        assertFalse(planksOut.contains("minecraft:barrier"));
+
+        // ItemValue leaves itemStacks null and passes a copied ItemStack into isValidRepairItem.
+        ItemStack shared = new ItemStack(Items.PHANTOM_MEMBRANE, 3);
+        Ingredient itemIng = Ingredient.of(shared);
+        LAST_REPAIR_ARG.set(null);
+        assertFalse(NeoForgeModInspectionService.collectIngredientRepairs(
+                phantomPickItem, new ItemStack(phantomPickItem), itemIng, true, out));
+        assertNull(itemStacksField.get(itemIng), "Standard ItemValue must not populate Ingredient.itemStacks");
+        assertEquals(Set.of("minecraft:phantom_membrane"), out);
+        assertNotNull(LAST_REPAIR_ARG.get());
+        assertNotSame(shared, LAST_REPAIR_ARG.get());
+        assertEquals(3, shared.getCount());
+
+        // NeoForge empty-tag barrier placeholders are skipped for both standard and custom ingredients.
+        ItemStack placeholder = new ItemStack(Items.BARRIER);
+        placeholder.set(DataComponents.CUSTOM_NAME, Component.literal("Empty Tag: c:ingots/mythril"));
+        out.clear();
+        assertFalse(NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.IRON_PICKAXE, new ItemStack(Items.IRON_PICKAXE),
+                Ingredient.of(placeholder, new ItemStack(Items.IRON_INGOT)), false, out));
+        assertEquals(Set.of("minecraft:iron_ingot"), out);
+
+        ItemStack customShared = new ItemStack(Items.PHANTOM_MEMBRANE, 2);
+        Ingredient customIng = new ICustomIngredient() {
+            @Override public boolean test(ItemStack s) { return true; }
+            @Override public Stream<ItemStack> getItems() { return Stream.of(placeholder, customShared); }
+            @Override public boolean isSimple() { return false; }
+            @Override public IngredientType<?> getType() { return null; }
+        }.toVanilla();
+        out.clear();
+        LAST_REPAIR_ARG.set(null);
+        assertFalse(NeoForgeModInspectionService.collectIngredientRepairs(
+                phantomPickItem, new ItemStack(phantomPickItem), customIng, true, out));
+        assertEquals(Set.of("minecraft:phantom_membrane"), out);
+        assertNotSame(customShared, LAST_REPAIR_ARG.get());
+
+        // Throwing custom ingredient marks partial = true.
+        Ingredient throwingCustom = new ICustomIngredient() {
+            @Override public boolean test(ItemStack s) { return false; }
+            @Override public Stream<ItemStack> getItems() { throw new IllegalStateException("boom"); }
+            @Override public boolean isSimple() { return false; }
+            @Override public IngredientType<?> getType() { return null; }
+        }.toVanilla();
+        out.clear();
+        assertTrue(NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.IRON_PICKAXE, new ItemStack(Items.IRON_PICKAXE), throwingCustom, false, out));
+
+        // 24 distinct items (+ duplicate) is complete; 25 distinct items stops at 24 and marks partial = true.
+        List<Item> vanillaItems = BuiltInRegistries.ITEM.stream()
+                .filter(i -> i != Items.AIR && i != Items.BARRIER)
+                .limit(25)
+                .toList();
+        assertEquals(25, vanillaItems.size());
+        ItemStack[] exact24PlusDup = new ItemStack[25];
+        for (int i = 0; i < 24; i++) {
+            exact24PlusDup[i] = new ItemStack(vanillaItems.get(i));
+        }
+        exact24PlusDup[24] = new ItemStack(vanillaItems.get(0));
+        out.clear();
+        assertFalse(NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.IRON_PICKAXE, new ItemStack(Items.IRON_PICKAXE), Ingredient.of(exact24PlusDup), false, out));
+        assertEquals(24, out.size());
+
+        ItemStack[] twentyFive = vanillaItems.stream().map(ItemStack::new).toArray(ItemStack[]::new);
+        out.clear();
+        assertTrue(NeoForgeModInspectionService.collectIngredientRepairs(
+                Items.IRON_PICKAXE, new ItemStack(Items.IRON_PICKAXE), Ingredient.of(twentyFive), false, out));
+        assertEquals(24, out.size());
     }
 
     @Test
@@ -215,6 +372,14 @@ class NeoForgeModInspectionServiceTest {
         write(data.resolve("loot_tables/chests/old.json"), "{\"pools\":[]}");
         write(data.resolve("loot_table/archaeology/dig.json"), "{\"pools\":[]}");
         write(data.resolve("loot_table/dispensers/trap.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_table/inject/chests/abandoned_mineshaft.json"), "{\"type\":\"minecraft:chest\"}");
+        write(data.resolve("loot_table/inject/archaeology/desert_pyramid.json"), "{\"type\":\"minecraft:archaeology\"}");
+        write(data.resolve("loot_table/chest/single.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_table/pots/trial_chambers/corridor.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_table/spawners/trial.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_table/vault/reward.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_tables/inject/vaults/reward.json"), "{\"pools\":[]}");
+        write(data.resolve("loot_tables/inject/dispensers/trap.json"), "{\"pools\":[]}");
         write(data.resolve("secret/lore.json"), "{\"x\":1}");
         write(data.resolve("quests/main.json"), "{\"x\":1}");
         write(data.resolve("variants/hidden.json"), "{\"x\":1}");
@@ -271,6 +436,12 @@ class NeoForgeModInspectionServiceTest {
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/variants/link.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/linked_dir/x.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/chests/vault.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/inject/chests/abandoned_mineshaft.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/inject/archaeology/desert_pyramid.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/pots/trial_chambers/corridor.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_table/spawners/trial.json", 0, 500).statusCode());
+        assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/loot_tables/inject/vaults/reward.json", 0, 500).statusCode());
+        assertFalse(all.scanTruncated());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/secret/lore.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/variants/hidden.json", 0, 500).statusCode());
         assertEquals("FORBIDDEN", svc.readModData("examplemod", "data/examplemod/advancement/stealth.json", 0, 500).statusCode());
@@ -318,6 +489,73 @@ class NeoForgeModInspectionServiceTest {
         assertFalse(hostile.content().contains("\u202E"));
         assertFalse(hostile.content().toLowerCase().contains("ignore previous instructions"));
         assertTrue(hostile.content().contains("[REDACTED]"));
+
+        // Loot-table JSON top-level "type" blocking (while allowing block loot table named chest.json).
+        write(data.resolve("loot_table/blocks/chest.json"), "{\"type\":\"minecraft:block\",\"pools\":[]}");
+        write(data.resolve("loot_table/custom/c.json"), "{\"type\":\"minecraft:chest\",\"pools\":[]}");
+        write(data.resolve("loot_table/custom/a.json"), "{\"type\":\"minecraft:archaeology\",\"pools\":[]}");
+        write(data.resolve("loot_tables/custom/v.json"), "{\"type\":\"minecraft:vault\",\"pools\":[]}");
+        write(data.resolve("loot_table/custom/short.json"), "{\"type\":\"chest\",\"pools\":[]}");
+        write(data.resolve("loot_table/custom/bad.json"), "{not-json");
+        assertEquals("OK", svc.readModData("examplemod", "data/examplemod/loot_table/blocks/chest.json", 0, 500).statusCode());
+        assertEquals("OK", svc.readModData("examplemod", "data/examplemod/loot_table/entities/drake.json", 0, 500).statusCode());
+        assertEquals("REJECTED", svc.readModData("examplemod", "data/examplemod/loot_table/custom/c.json", 0, 500).statusCode());
+        assertEquals("REJECTED", svc.readModData("examplemod", "data/examplemod/loot_table/custom/a.json", 0, 500).statusCode());
+        assertEquals("REJECTED", svc.readModData("examplemod", "data/examplemod/loot_tables/custom/v.json", 0, 500).statusCode());
+        assertEquals("REJECTED", svc.readModData("examplemod", "data/examplemod/loot_table/custom/short.json", 0, 500).statusCode());
+        assertEquals("REJECTED", svc.readModData("examplemod", "data/examplemod/loot_table/custom/bad.json", 0, 500).statusCode());
+
+        // InvalidPathException in resolveContained returns ESCAPED instead of throwing.
+        NeoForgeModInspectionService.ResolvedPath invalid =
+                NeoForgeModInspectionService.resolveContained(modRoot, List.of("foo\0bar.json"));
+        assertEquals(NeoForgeModInspectionService.ResolveStatus.ESCAPED, invalid.status());
+        assertNull(invalid.path());
+    }
+
+    @Test
+    void searchModDataReportsWalkCapAndAdvancementByteBudgetTruncation() throws Exception {
+        assertEquals(20_000, NeoForgeModInspectionService.MAX_DATA_WALK_ENTRIES);
+        assertEquals(2L * 1024L * 1024L, NeoForgeModInspectionService.MAX_ADVANCEMENT_SCAN_BYTES);
+
+        Path dirRoot = Files.createDirectory(tempDir.resolve("walk_cap"));
+        Path dirData = dirRoot.resolve("data/examplemod");
+        for (int i = 0; i < 6; i++) {
+            Files.createDirectories(dirData.resolve("empty_" + i));
+        }
+        NeoForgeModInspectionService dirSvc = new NeoForgeModInspectionService(null, id -> dirRoot);
+        Page<ModDataEntry> hitDirs = dirSvc.searchModData("examplemod", "", 0, 10, 5, 1024);
+        assertTrue(hitDirs.scanTruncated(), "Empty directories must count toward the walk cap");
+        assertTrue(hitDirs.items().isEmpty());
+        Page<ModDataEntry> fitDirs = dirSvc.searchModData("examplemod", "", 0, 10, 6, 1024);
+        assertFalse(fitDirs.scanTruncated());
+
+        write(dirData.resolve("a.json"), "{}");
+        write(dirData.resolve("b.json"), "{}");
+        assertTrue(dirSvc.searchModData("examplemod", "", 0, 10, 7, 1024).scanTruncated());
+        assertFalse(dirSvc.searchModData("examplemod", "", 0, 10, 8, 1024).scanTruncated());
+
+        // 17 advancement JSONs of exactly 128 KiB each: first 16 fit in 2 MiB, 17th fails closed.
+        Path advRoot = Files.createDirectory(tempDir.resolve("adv_budget"));
+        Path advData = advRoot.resolve("data/examplemod");
+        String header = "{\"criteria\":{},\"pad\":\"";
+        String footer = "\"}";
+        String payload = header + "x".repeat(NeoForgeModInspectionService.MAX_DATA_FILE_BYTES
+                - header.length() - footer.length()) + footer;
+        assertEquals(NeoForgeModInspectionService.MAX_DATA_FILE_BYTES, payload.length());
+        for (int i = 0; i < 17; i++) {
+            write(advData.resolve(String.format("advancement/adv_%02d.json", i)), payload);
+        }
+        write(advData.resolve("variants/keep.json"), "{\"ok\":true}");
+
+        NeoForgeModInspectionService advSvc = new NeoForgeModInspectionService(null, id -> advRoot);
+        Page<ModDataEntry> page = advSvc.searchModData("examplemod", "", 0, 50);
+        assertTrue(page.scanTruncated());
+        List<String> paths = page.items().stream().map(ModDataEntry::path).toList();
+        assertEquals(17, paths.size());
+        assertEquals("data/examplemod/advancement/adv_00.json", paths.get(0));
+        assertEquals("data/examplemod/advancement/adv_15.json", paths.get(15));
+        assertFalse(paths.contains("data/examplemod/advancement/adv_16.json"));
+        assertEquals("data/examplemod/variants/keep.json", paths.get(16));
     }
 
     @Test
@@ -502,6 +740,22 @@ class NeoForgeModInspectionServiceTest {
         assertEquals("FORBIDDEN", svc.inspectModBehavior(
                 "examplemod:relic_pick", "examplemod.item.Linked", "").statusCode());
 
+        // Oversized (> 256 KiB) and corrupt/truncated .class files.
+        Files.write(modRoot.resolve("examplemod/item/Oversized.class"),
+                new byte[NeoForgeModInspectionService.MAX_CLASS_FILE_BYTES + 1]);
+        ModBehaviorSummary oversized = svc.inspectModBehavior(
+                "examplemod:relic_pick", "examplemod.item.Oversized", "");
+        assertFalse(oversized.found());
+        assertEquals("TOO_LARGE", oversized.statusCode());
+
+        Files.write(modRoot.resolve("examplemod/item/Corrupt.class"),
+                new byte[] {(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0});
+        ModBehaviorSummary corrupt = svc.inspectModBehavior(
+                "examplemod:relic_pick", "examplemod.item.Corrupt", "");
+        assertFalse(corrupt.found());
+        assertEquals("ERROR", corrupt.statusCode());
+        assertEquals("bytecode_parse_failed", corrupt.reason());
+
         // Verify real NeoForge SecureJar (UnionFileSystem) compatibility for search, read, and ASM.
         Path jarPath = tempDir.resolve("examplemod.jar");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(jarPath))) {
@@ -514,8 +768,12 @@ class NeoForgeModInspectionServiceTest {
         }
         SecureJar secureJar = SecureJar.from(jarPath);
         try {
+            Path resolvedJarRoot = NeoForgeModInspectionService.resolveSecureJarRoot(secureJar);
+            assertEquals(secureJar.getRootPath(), resolvedJarRoot);
+            assertEquals(secureJar.getRootPath(), NeoForgeModInspectionService.resolveModRootPath(
+                    secureJar.getPath("data/examplemod/variants/fire.json"), secureJar.getRootPath()));
             NeoForgeModInspectionService jarSvc = new NeoForgeModInspectionService(
-                    null, id -> "examplemod".equals(id) ? secureJar.getRootPath() : null);
+                    null, id -> "examplemod".equals(id) ? resolvedJarRoot : null);
             Page<ModDataEntry> jarPage = jarSvc.searchModData("examplemod", "fire", 0, 10);
             assertEquals(List.of("data/examplemod/variants/fire.json"),
                     jarPage.items().stream().map(ModDataEntry::path).toList());
@@ -527,10 +785,135 @@ class NeoForgeModInspectionServiceTest {
             assertTrue(jarAsm.found(), jarAsm.statusCode() + ":" + jarAsm.reason());
             assertTrue(jarAsm.content().contains("20.0F"));
         } finally {
-            if (secureJar instanceof AutoCloseable closeable) {
-                closeable.close();
-            }
+            secureJar.close();
         }
+
+        // Directory-backed SecureJar must resolve to the default-FS directory so symlinks are blocked.
+        Path dirMod = Files.createDirectory(tempDir.resolve("exploded_mod"));
+        Path dirModExtra = Files.createDirectory(tempDir.resolve("exploded_extra"));
+        Path outsideJson = tempDir.resolve("outside_sj.json");
+        write(outsideJson, "{\"secret\":true}");
+        write(dirMod.resolve("data/examplemod/variants/ok.json"), "{\"ok\":true}");
+        Files.createSymbolicLink(dirMod.resolve("data/examplemod/variants/link.json"), outsideJson);
+        Files.createDirectories(dirMod.resolve("examplemod/item"));
+        Files.createSymbolicLink(dirMod.resolve("examplemod/item/Linked.class"),
+                modRoot.resolve("examplemod/item/RelicPickaxe.class"));
+        Path symlinkDir = tempDir.resolve("symlink_dir_mod");
+        Files.createSymbolicLink(symlinkDir, dirMod);
+        Path symlinkJar = tempDir.resolve("symlink_examplemod.jar");
+        Files.createSymbolicLink(symlinkJar, jarPath);
+
+        SecureJar dirJar = SecureJar.from(dirMod);
+        SecureJar multiDirJar = SecureJar.from(dirMod, dirModExtra);
+        SecureJar symDirJar = SecureJar.from(symlinkDir);
+        SecureJar symFileJar = SecureJar.from(symlinkJar);
+        try {
+            Path resolvedDir = NeoForgeModInspectionService.resolveSecureJarRoot(dirJar);
+            assertEquals(dirMod, resolvedDir);
+            assertSame(FileSystems.getDefault(), resolvedDir.getFileSystem());
+            assertEquals(dirMod, NeoForgeModInspectionService.resolveSecureJarRoot(multiDirJar));
+            assertNull(NeoForgeModInspectionService.resolveSecureJarRoot(symDirJar));
+            assertNull(NeoForgeModInspectionService.resolveSecureJarRoot(symFileJar));
+            assertNull(NeoForgeModInspectionService.resolveModRootPath(
+                    dirJar.getPath("data/examplemod/variants/ok.json"), dirJar.getRootPath()));
+
+            NeoForgeModInspectionService dirSvc = new NeoForgeModInspectionService(
+                    null, id -> "examplemod".equals(id) ? resolvedDir : null);
+            assertEquals(List.of("data/examplemod/variants/ok.json"),
+                    dirSvc.searchModData("examplemod", "", 0, 10).items().stream().map(ModDataEntry::path).toList());
+            assertEquals("OK", dirSvc.readModData("examplemod", "data/examplemod/variants/ok.json", 0, 500).statusCode());
+            assertEquals("FORBIDDEN", dirSvc.readModData("examplemod", "data/examplemod/variants/link.json", 0, 500).statusCode());
+            assertEquals("FORBIDDEN", dirSvc.inspectModBehavior(
+                    "examplemod:relic_pick", "examplemod.item.Linked", "").statusCode());
+        } finally {
+            dirJar.close();
+            multiDirJar.close();
+            symDirJar.close();
+            symFileJar.close();
+        }
+    }
+
+    @Test
+    void bytecodeSummarizerHandlesMethodTypeCapsMethodsAndCachesRepeatedLargeStrings() throws Exception {
+        Path root = Files.createDirectory(tempDir.resolve("asm_edge"));
+        Files.createDirectories(root.resolve("examplemod"));
+
+        // CONSTANT_MethodType must not throw AssertionError, while class Type constants stay visible.
+        ClassWriter mtCw = new ClassWriter(0);
+        mtCw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "examplemod/MethodTypeHolder", null, "java/lang/Object", null);
+        MethodVisitor mtMv = mtCw.visitMethod(Opcodes.ACC_PUBLIC, "probe", "()V", null, null);
+        mtMv.visitCode();
+        mtMv.visitLdcInsn(Type.getMethodType("(I)Ljava/lang/String;"));
+        mtMv.visitInsn(Opcodes.POP);
+        mtMv.visitLdcInsn(Type.getType(String.class));
+        mtMv.visitInsn(Opcodes.POP);
+        mtMv.visitInsn(Opcodes.RETURN);
+        mtMv.visitMaxs(1, 1);
+        mtMv.visitEnd();
+        mtCw.visitEnd();
+        Files.write(root.resolve("examplemod/MethodTypeHolder.class"), mtCw.toByteArray());
+
+        // 30 non-priority methods followed by priority method "use".
+        ClassWriter manyCw = new ClassWriter(0);
+        manyCw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "examplemod/ManyMethods", null, "java/lang/Object", null);
+        for (int i = 0; i < 30; i++) {
+            MethodVisitor mv = manyCw.visitMethod(Opcodes.ACC_PUBLIC, "extra" + i, "()V", null, null);
+            mv.visitCode();
+            mv.visitInsn(Opcodes.RETURN);
+            mv.visitMaxs(0, 1);
+            mv.visitEnd();
+        }
+        MethodVisitor useMv = manyCw.visitMethod(Opcodes.ACC_PUBLIC, "use", "()V", null, null);
+        useMv.visitCode();
+        useMv.visitInsn(Opcodes.RETURN);
+        useMv.visitMaxs(0, 1);
+        useMv.visitEnd();
+        manyCw.visitEnd();
+        Files.write(root.resolve("examplemod/ManyMethods.class"), manyCw.toByteArray());
+
+        NeoForgeModInspectionService svc = new NeoForgeModInspectionService(null, id -> root);
+        ModBehaviorSummary mt = svc.inspectModBehavior("examplemod:mt", "examplemod.MethodTypeHolder", "");
+        assertTrue(mt.found(), mt.statusCode() + ":" + mt.reason());
+        assertTrue(mt.content().contains("String.class"), mt.content());
+
+        ModBehaviorSummary detailed = svc.inspectModBehavior("examplemod:many", "examplemod.ManyMethods", "e");
+        assertTrue(detailed.found());
+        assertTrue(detailed.truncated());
+        assertTrue(detailed.content().contains("methods (showing 24 of 31 matched):"), detailed.content());
+        assertFalse(detailed.content().contains("extra29"), detailed.content());
+
+        ModBehaviorSummary summary = svc.inspectModBehavior("examplemod:many", "examplemod.ManyMethods", "");
+        assertTrue(summary.found());
+        assertTrue(summary.truncated());
+        assertTrue(summary.content().contains("methods (showing 24 of 31):"), summary.content());
+        assertTrue(summary.content().contains("- void use()"), summary.content());
+
+        // Repeated ldc of a 60 KiB string constant across 24 methods finishes fast and stays bounded.
+        String hugeConst = "sk-live1234567890abcdef " + "a".repeat(59_900);
+        ClassWriter repCw = new ClassWriter(0);
+        repCw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "examplemod/RepeatedLdc", null, "java/lang/Object", null);
+        for (int m = 0; m < 24; m++) {
+            MethodVisitor mv = repCw.visitMethod(Opcodes.ACC_PUBLIC, "emit" + m, "()V", null, null);
+            mv.visitCode();
+            for (int k = 0; k < 200; k++) {
+                mv.visitLdcInsn(hugeConst);
+                mv.visitInsn(Opcodes.POP);
+            }
+            mv.visitInsn(Opcodes.RETURN);
+            mv.visitMaxs(1, 1);
+            mv.visitEnd();
+        }
+        repCw.visitEnd();
+        byte[] repBytes = repCw.toByteArray();
+        assertTrue(repBytes.length < NeoForgeModInspectionService.MAX_CLASS_FILE_BYTES);
+
+        ModBytecodeSummarizer.Summary rep = assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                ModBytecodeSummarizer.summarize(
+                        repBytes, "emit", List.of(), NeoForgeModInspectionService::isForbiddenClassName));
+        assertTrue(rep.truncated());
+        assertTrue(rep.text().length() <= ModpackInspectionPort.MAX_BEHAVIOR_CHARS + 1_024);
+        assertFalse(rep.text().contains("1234567890abcdef"));
+        assertTrue(rep.text().contains("[REDACTED]"));
     }
 
     @Test

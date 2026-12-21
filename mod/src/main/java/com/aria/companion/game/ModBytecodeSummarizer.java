@@ -1,12 +1,15 @@
 package com.aria.companion.game;
 
 import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
+import com.aria.companion.protocol.ModpackInspectionPort;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.objectweb.asm.ClassReader;
@@ -24,7 +27,10 @@ import org.objectweb.asm.Type;
 final class ModBytecodeSummarizer {
     private static final int MAX_FIELDS = 30;
     private static final int MAX_METHODS = 24;
+    private static final int MAX_PRIORITY_METHODS = 48;
     private static final int MAX_STRING_CONST_CHARS = 80;
+    private static final int MAX_STRING_SCAN_CHARS = 512;
+    private static final int MAX_SUMMARY_BUILD_CHARS = ModpackInspectionPort.MAX_BEHAVIOR_CHARS + 1_024;
     private static final int MAX_CONSTS_SUMMARY = 20;
     private static final int MAX_CONSTS_DETAILED = 48;
     private static final int MAX_REFS_SUMMARY = 24;
@@ -70,7 +76,8 @@ final class ModBytecodeSummarizer {
             String text,
             boolean forbiddenClass,
             boolean injectionStripped,
-            boolean noMatchingMethod) {}
+            boolean noMatchingMethod,
+            boolean truncated) {}
 
     static Summary summarize(
             byte[] classBytes,
@@ -80,7 +87,7 @@ final class ModBytecodeSummarizer {
         ClassReader reader = new ClassReader(classBytes);
         String declaredName = reader.getClassName().replace('/', '.');
         if (isForbiddenClass.test(declaredName)) {
-            return new Summary(declaredName, "", true, false, false);
+            return new Summary(declaredName, "", true, false, false, false);
         }
 
         String filter = methodFilterOrBlank == null ? "" : methodFilterOrBlank.trim();
@@ -89,20 +96,25 @@ final class ModBytecodeSummarizer {
         String modPkgPrefix = packagePrefix(reader.getClassName());
 
         CollectingClassVisitor visitor = new CollectingClassVisitor(filterLower, detailed, modPkgPrefix);
-        reader.accept(visitor, ClassReader.SKIP_FRAMES);
+        reader.accept(visitor, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
 
+        boolean truncated = visitor.methodsTruncated;
         StringBuilder sb = new StringBuilder(1024);
         if (otherCandidates != null && !otherCandidates.isEmpty()) {
             sb.append("other_candidates: ").append(String.join(", ", otherCandidates)).append('\n');
         }
         sb.append(visitor.headerLine()).append('\n');
 
-        if (!visitor.fields.isEmpty()) {
+        if (!visitor.fields.isEmpty() && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
             sb.append("fields (").append(visitor.totalFields).append("):\n");
             for (String field : visitor.fields) {
+                if (sb.length() > MAX_SUMMARY_BUILD_CHARS) {
+                    truncated = true;
+                    break;
+                }
                 sb.append("  ").append(field).append('\n');
             }
-            if (visitor.totalFields > visitor.fields.size()) {
+            if (visitor.totalFields > visitor.fields.size() && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
                 sb.append("  ... (+").append(visitor.totalFields - visitor.fields.size()).append(" more)\n");
             }
         }
@@ -111,60 +123,99 @@ final class ModBytecodeSummarizer {
         if (detailed) {
             if (visitor.methods.isEmpty()) {
                 noMatchingMethod = true;
-                sb.append("methods: no declared method matched filter '")
-                        .append(filter)
-                        .append("'\n");
-                if (!visitor.allMethodNames.isEmpty()) {
-                    List<String> sample = visitor.allMethodNames.stream().limit(32).toList();
-                    sb.append("available_methods: ").append(String.join(", ", sample));
-                    if (visitor.allMethodNames.size() > sample.size()) {
-                        sb.append(" (+").append(visitor.allMethodNames.size() - sample.size()).append(" more)");
+                if (sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
+                    sb.append("methods: no declared method matched filter '")
+                            .append(filter)
+                            .append("'\n");
+                    if (!visitor.allMethodNames.isEmpty()) {
+                        List<String> sample = visitor.allMethodNames.stream().limit(32).toList();
+                        sb.append("available_methods: ").append(String.join(", ", sample));
+                        if (visitor.allMethodNames.size() > sample.size()) {
+                            sb.append(" (+").append(visitor.allMethodNames.size() - sample.size()).append(" more)");
+                        }
+                        sb.append('\n');
                     }
-                    sb.append('\n');
                 }
             } else {
-                sb.append("methods (matched ").append(visitor.methods.size()).append("):\n");
+                if (sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
+                    if (visitor.totalMatchedMethods > visitor.methods.size()) {
+                        sb.append("methods (showing ").append(visitor.methods.size())
+                                .append(" of ").append(visitor.totalMatchedMethods).append(" matched):\n");
+                    } else {
+                        sb.append("methods (matched ").append(visitor.methods.size()).append("):\n");
+                    }
+                }
                 for (MethodSummary ms : visitor.methods) {
+                    if (sb.length() > MAX_SUMMARY_BUILD_CHARS) {
+                        truncated = true;
+                        break;
+                    }
                     appendMethod(sb, ms, true);
                 }
             }
         } else {
             List<MethodSummary> ordered = new ArrayList<>(visitor.methods);
             ordered.sort(Comparator.comparingInt(MethodSummary::priority).thenComparingInt(ms -> ms.order));
+            int total = visitor.totalMatchedMethods;
             int shown = Math.min(MAX_METHODS, ordered.size());
-            sb.append("methods (showing ").append(shown).append(" of ").append(ordered.size()).append("):\n");
+            if (total > shown) {
+                truncated = true;
+            }
+            if (sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
+                sb.append("methods (showing ").append(shown).append(" of ").append(total).append("):\n");
+            }
             for (int i = 0; i < shown; i++) {
+                if (sb.length() > MAX_SUMMARY_BUILD_CHARS) {
+                    truncated = true;
+                    break;
+                }
                 appendMethod(sb, ordered.get(i), false);
             }
-            if (ordered.size() > shown) {
+            if (total > shown && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
                 List<String> omitted = new ArrayList<>();
                 for (int i = shown; i < ordered.size() && omitted.size() < 12; i++) {
                     omitted.add(ordered.get(i).name);
                 }
+                for (int i = 0; i < visitor.skippedMethodNames.size() && omitted.size() < 12; i++) {
+                    omitted.add(visitor.skippedMethodNames.get(i));
+                }
                 sb.append("  ... (+")
-                        .append(ordered.size() - shown)
+                        .append(total - shown)
                         .append(" more: ")
                         .append(String.join(", ", omitted))
                         .append(")\n");
             }
         }
 
-        return new Summary(declaredName, sb.toString().trim(), false, visitor.injectionStripped, noMatchingMethod);
+        if (sb.length() > MAX_SUMMARY_BUILD_CHARS) {
+            truncated = true;
+        }
+        String out = sb.toString().trim();
+        if (out.length() > MAX_SUMMARY_BUILD_CHARS) {
+            out = NeoForgeModInspectionService.truncateSurrogateSafe(out, MAX_SUMMARY_BUILD_CHARS);
+            truncated = true;
+        }
+        return new Summary(declaredName, out, false, visitor.injectionStripped, noMatchingMethod, truncated);
     }
 
     private static void appendMethod(StringBuilder sb, MethodSummary ms, boolean detailed) {
+        if (sb.length() > MAX_SUMMARY_BUILD_CHARS) {
+            return;
+        }
         sb.append("- ").append(ms.signature).append('\n');
-        if (!ms.constants.isEmpty()) {
+        if (!ms.constants.isEmpty() && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
             sb.append("  constants: ").append(String.join(", ", ms.constants)).append('\n');
         }
-        List<String> fields = ms.mergedFields(detailed ? MAX_REFS_DETAILED : MAX_REFS_SUMMARY);
-        if (!fields.isEmpty()) {
-            sb.append("  fields: ").append(String.join(", ", fields)).append('\n');
+        if (sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
+            List<String> fields = ms.mergedFields(detailed ? MAX_REFS_DETAILED : MAX_REFS_SUMMARY);
+            if (!fields.isEmpty()) {
+                sb.append("  fields: ").append(String.join(", ", fields)).append('\n');
+            }
         }
-        if (!ms.calls.isEmpty()) {
+        if (!ms.calls.isEmpty() && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
             sb.append("  calls: ").append(String.join(", ", ms.calls)).append('\n');
         }
-        if (detailed && !ms.events.isEmpty()) {
+        if (detailed && !ms.events.isEmpty() && sb.length() <= MAX_SUMMARY_BUILD_CHARS) {
             sb.append("  events: ").append(String.join(" -> ", ms.events)).append('\n');
         }
     }
@@ -180,8 +231,14 @@ final class ModBytecodeSummarizer {
         private final List<String> fields = new ArrayList<>();
         private int totalFields;
         private final List<MethodSummary> methods = new ArrayList<>();
+        private final List<String> skippedMethodNames = new ArrayList<>();
         private final Set<String> allMethodNames = new LinkedHashSet<>();
+        private final Map<String, String> formattedStrings = new HashMap<>();
         private int methodOrder;
+        private int totalMatchedMethods;
+        private int priorityMethods;
+        private int nonPriorityMethods;
+        private boolean methodsTruncated;
         private boolean injectionStripped;
 
         CollectingClassVisitor(String filterLower, boolean detailed, String modPkgPrefix) {
@@ -263,8 +320,30 @@ final class ModBytecodeSummarizer {
                 return null;
             }
             allMethodNames.add(name);
-            if (detailed && !name.toLowerCase(Locale.ROOT).contains(filterLower)) {
-                return null;
+            if (detailed) {
+                if (!name.toLowerCase(Locale.ROOT).contains(filterLower)) {
+                    return null;
+                }
+                totalMatchedMethods++;
+                if (methods.size() >= MAX_METHODS) {
+                    methodsTruncated = true;
+                    return null;
+                }
+            } else {
+                totalMatchedMethods++;
+                if (PRIORITY_METHODS.contains(name)) {
+                    if (priorityMethods >= MAX_PRIORITY_METHODS) {
+                        recordSkippedMethod(name);
+                        return null;
+                    }
+                    priorityMethods++;
+                } else {
+                    if (nonPriorityMethods >= MAX_METHODS) {
+                        recordSkippedMethod(name);
+                        return null;
+                    }
+                    nonPriorityMethods++;
+                }
             }
             MethodSummary ms = new MethodSummary(name, formatSignature(access, name, descriptor), methodOrder++);
             methods.add(ms);
@@ -298,6 +377,9 @@ final class ModBytecodeSummarizer {
 
                 @Override
                 public void visitLdcInsn(Object value) {
+                    if (ms.constants.size() >= maxConsts && (!detailed || ms.events.size() >= MAX_EVENTS_DETAILED)) {
+                        return;
+                    }
                     String c = formatConstant(value, detailed);
                     if (c != null) {
                         recordConst(ms, c, maxConsts);
@@ -361,6 +443,13 @@ final class ModBytecodeSummarizer {
             };
         }
 
+        private void recordSkippedMethod(String name) {
+            methodsTruncated = true;
+            if (skippedMethodNames.size() < 12) {
+                skippedMethodNames.add(name);
+            }
+        }
+
         private void recordConst(MethodSummary ms, String formatted, int maxConsts) {
             if (ms.constants.size() < maxConsts) {
                 ms.constants.add(formatted);
@@ -384,20 +473,34 @@ final class ModBytecodeSummarizer {
                 return (!includeZeroOne && (d == 0.0d || d == 1.0d)) ? null : d + "D";
             }
             if (value instanceof String s) {
-                String stripped = NeoForgeModInspectionService.stripControlAndBidi(s, false);
-                String redacted = SecretRedactor.redact(stripped);
+                String cached = formattedStrings.get(s);
+                if (cached != null) {
+                    return cached;
+                }
+                boolean sliced = s.length() > MAX_STRING_SCAN_CHARS;
+                String sample = sliced
+                        ? NeoForgeModInspectionService.truncateSurrogateSafe(s, MAX_STRING_SCAN_CHARS)
+                        : s;
+                String stripped = NeoForgeModInspectionService.stripControlAndBidi(sample, false);
                 ExternalDocumentSanitizer.SanitizedText clean =
-                        ExternalDocumentSanitizer.sanitizeUntrustedText(redacted);
+                        ExternalDocumentSanitizer.sanitizeUntrustedText(stripped);
                 if (clean.injectionStripped()) {
                     injectionStripped = true;
                 }
                 String text = SecretRedactor.redact(clean.text());
                 if (text.length() > MAX_STRING_CONST_CHARS) {
                     text = NeoForgeModInspectionService.truncateSurrogateSafe(text, MAX_STRING_CONST_CHARS) + "...";
+                } else if (sliced) {
+                    text = text + "...";
                 }
-                return "\"" + text.replace("\"", "'") + "\"";
+                String formatted = "\"" + text.replace("\"", "'") + "\"";
+                formattedStrings.put(s, formatted);
+                return formatted;
             }
             if (value instanceof Type t) {
+                if (t.getSort() == Type.METHOD) {
+                    return null;
+                }
                 return shortType(t) + ".class";
             }
             return null;
@@ -474,6 +577,9 @@ final class ModBytecodeSummarizer {
     }
 
     private static String shortType(Type type) {
+        if (type.getSort() == Type.METHOD) {
+            return type.getDescriptor();
+        }
         if (type.getSort() == Type.ARRAY) {
             return shortType(type.getElementType()) + "[]".repeat(type.getDimensions());
         }

@@ -4,12 +4,14 @@ import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ModpackInspectionPort.DimensionInfo;
 import com.aria.companion.protocol.ModpackInspectionPort.EntityInfo;
 import com.aria.companion.protocol.ModpackInspectionPort.ModpackIdentity;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.providers.SecretRedactor;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -26,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -51,6 +54,9 @@ import net.neoforged.fml.loading.FMLPaths;
  */
 final class ModpackCatalogCapture {
     static final int MAX_MANIFEST_BYTES = 64 * 1024;
+    static final int MAX_JSON_MANIFEST_BYTES = 512 * 1024;
+    private static final int MAX_IDENTITY_CACHE_ENTRIES = 16;
+    private static final ConcurrentHashMap<Path, ModpackIdentity> IDENTITY_CACHE = new ConcurrentHashMap<>();
     private static final String SOURCE_BCC = "config/bcc-common.toml";
     private static final String SOURCE_MODRINTH = "modrinth.index.json";
     private static final String SOURCE_MANIFEST = "manifest.json";
@@ -289,12 +295,72 @@ final class ModpackCatalogCapture {
         return counts.isEmpty() ? Map.of() : Map.copyOf(counts);
     }
 
-    static ModpackIdentity detectModpackIdentity() {
+    static Path currentGameDirOrNull() {
         try {
-            return detectModpackIdentity(FMLPaths.GAMEDIR.get());
+            return FMLPaths.GAMEDIR.get();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static ModpackIdentity peekCachedModpackIdentity(Path gameDir) {
+        if (gameDir == null) {
+            return ModpackIdentity.EMPTY;
+        }
+        try {
+            return IDENTITY_CACHE.get(gameDir.toAbsolutePath().normalize());
         } catch (Throwable ignored) {
             return ModpackIdentity.EMPTY;
         }
+    }
+
+    static ModpackIdentity cachedModpackIdentityOrEmpty() {
+        ModpackIdentity cached = peekCachedModpackIdentity(currentGameDirOrNull());
+        return cached != null ? cached : ModpackIdentity.EMPTY;
+    }
+
+    static ModpackIdentity detectModpackIdentityCached() {
+        return detectModpackIdentityCached(currentGameDirOrNull());
+    }
+
+    static ModpackIdentity detectModpackIdentityCached(Path gameDir) {
+        if (gameDir == null) {
+            return ModpackIdentity.EMPTY;
+        }
+        try {
+            Path key = gameDir.toAbsolutePath().normalize();
+            ModpackIdentity existing = IDENTITY_CACHE.get(key);
+            if (existing != null) {
+                return existing;
+            }
+            if (IDENTITY_CACHE.size() >= MAX_IDENTITY_CACHE_ENTRIES) {
+                IDENTITY_CACHE.clear();
+            }
+            return IDENTITY_CACHE.computeIfAbsent(key, ModpackCatalogCapture::detectModpackIdentity);
+        } catch (Throwable ignored) {
+            return ModpackIdentity.EMPTY;
+        }
+    }
+
+    static RuntimeKnowledgeCapture withModpackIdentity(RuntimeKnowledgeCapture capture, ModpackIdentity identity) {
+        if (capture == null || identity == null || !identity.isPresent()
+                || identity.equals(capture.modpackIdentity())) {
+            return capture;
+        }
+        return new RuntimeKnowledgeCapture(
+                capture.generation(),
+                capture.capturedAtMs(),
+                capture.registeredItems(),
+                capture.tagToItemIds(),
+                capture.loadedRecipes(),
+                capture.unsupportedCategories(),
+                capture.complete(),
+                capture.unknownReasons(),
+                capture.installedMods(),
+                capture.registeredEntities(),
+                capture.registeredDimensions(),
+                capture.blockCountsByNamespace(),
+                identity);
     }
 
     static ModpackIdentity detectModpackIdentity(Path gameDir) {
@@ -308,15 +374,15 @@ final class ModpackCatalogCapture {
             }
             Path realBase = normBase.toRealPath();
 
-            String bcc = readAllowlistedFile(normBase, realBase, "config", "bcc-common.toml");
+            byte[] bcc = readAllowlistedBytes(normBase, realBase, MAX_MANIFEST_BYTES, "config", "bcc-common.toml");
             if (bcc != null) {
-                ModpackIdentity parsed = parseBccToml(bcc);
+                ModpackIdentity parsed = parseBccToml(new String(bcc, StandardCharsets.UTF_8));
                 if (parsed.isPresent()) {
                     return parsed;
                 }
             }
 
-            String modrinth = readAllowlistedFile(normBase, realBase, "modrinth.index.json");
+            byte[] modrinth = readAllowlistedBytes(normBase, realBase, MAX_JSON_MANIFEST_BYTES, "modrinth.index.json");
             if (modrinth != null) {
                 ModpackIdentity parsed = parseJsonManifest(modrinth, "name", "versionId", SOURCE_MODRINTH);
                 if (parsed.isPresent()) {
@@ -324,7 +390,7 @@ final class ModpackCatalogCapture {
                 }
             }
 
-            String manifest = readAllowlistedFile(normBase, realBase, "manifest.json");
+            byte[] manifest = readAllowlistedBytes(normBase, realBase, MAX_JSON_MANIFEST_BYTES, "manifest.json");
             if (manifest != null) {
                 ModpackIdentity parsed = parseJsonManifest(manifest, "name", "version", SOURCE_MANIFEST);
                 if (parsed.isPresent()) {
@@ -337,7 +403,7 @@ final class ModpackCatalogCapture {
         return ModpackIdentity.EMPTY;
     }
 
-    private static String readAllowlistedFile(Path normBase, Path realBase, String... segments) {
+    private static byte[] readAllowlistedBytes(Path normBase, Path realBase, int maxBytes, String... segments) {
         try {
             Path cur = normBase;
             for (String seg : segments) {
@@ -352,14 +418,13 @@ final class ModpackCatalogCapture {
             }
             BasicFileAttributes attrs =
                     Files.readAttributes(normalized, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!attrs.isRegularFile() || attrs.isSymbolicLink() || attrs.size() > MAX_MANIFEST_BYTES) {
+            if (!attrs.isRegularFile() || attrs.isSymbolicLink() || attrs.size() > maxBytes) {
                 return null;
             }
             if (!normalized.toRealPath().startsWith(realBase)) {
                 return null;
             }
-            byte[] bytes = readBoundedBytes(normalized, MAX_MANIFEST_BYTES);
-            return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+            return readBoundedBytes(normalized, maxBytes);
         } catch (Throwable ignored) {
             return null;
         }
@@ -444,26 +509,40 @@ final class ModpackCatalogCapture {
     }
 
     private static ModpackIdentity parseJsonManifest(
-            String content, String nameKey, String versionKey, String source) {
-        try {
-            JsonElement elem = JsonParser.parseString(content);
-            if (!elem.isJsonObject()) {
+            byte[] bytes, String nameKey, String versionKey, String source) {
+        try (JsonReader reader = new JsonReader(
+                new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8))) {
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
                 return ModpackIdentity.EMPTY;
             }
-            JsonObject obj = elem.getAsJsonObject();
-            String name = readJsonString(obj, nameKey);
-            String version = readJsonString(obj, versionKey);
+            reader.beginObject();
+            String name = "";
+            String version = "";
+            boolean sawName = false;
+            boolean sawVersion = false;
+            while (!(sawName && sawVersion) && reader.hasNext()) {
+                String key = reader.nextName();
+                if (nameKey.equals(key)) {
+                    sawName = true;
+                    name = readJsonString(reader);
+                } else if (versionKey.equals(key)) {
+                    sawVersion = true;
+                    version = readJsonString(reader);
+                } else {
+                    reader.skipValue();
+                }
+            }
             return buildIdentity(name, version, source);
         } catch (Throwable ignored) {
             return ModpackIdentity.EMPTY;
         }
     }
 
-    private static String readJsonString(JsonObject obj, String key) {
-        JsonElement val = obj.get(key);
-        if (val != null && val.isJsonPrimitive() && val.getAsJsonPrimitive().isString()) {
-            return val.getAsString();
+    private static String readJsonString(JsonReader reader) throws IOException {
+        if (reader.peek() == JsonToken.STRING) {
+            return reader.nextString();
         }
+        reader.skipValue();
         return "";
     }
 
