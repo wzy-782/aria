@@ -472,6 +472,11 @@ final class PlanningIntentClassifier {
                 "lock in option", "set this as my goal", "confirm option")) {
             return true;
         }
+        if (lower.contains("which one first")
+                && !containsAny(lower, "选", "换成", "改选", "切到",
+                        "pick", "choose", "select", "go with", "let's do", "lets do", "switch to", "change to")) {
+            return false;
+        }
         if (ZH_ORDINAL_SELECTION_RE.matcher(clean).find() || EN_ORDINAL_SELECTION_RE.matcher(clean).find()) {
             // Avoid matching non-selection sentences like "第一章", "第二阶段", "第二个箱子里有什么", or "第一天挖了铁"
             if (containsAny(lower, "章", "章节", "阶段", "任务线", "个箱子", "只箱子", "个遗迹", "天", "次", "回", "层", "页", "排", "行", "格",

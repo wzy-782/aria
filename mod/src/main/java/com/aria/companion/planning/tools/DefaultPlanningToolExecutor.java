@@ -100,7 +100,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     private static final int MAX_CROSS_MOD_TAGS_SCAN = 8;
     private static final int MAX_CROSS_MOD_LINKS = 8;
     private static final int MAX_CACHE_URL_CHARS = 240;
-    private static final String GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX = "local_index_not_current:";
+    static final String GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX = "local_index_not_current:";
 
     // External privacy-scrubbing patterns
     private static final Pattern UUID_PATTERN = Pattern.compile(
@@ -936,14 +936,12 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     + ModpackToolHandlers.joinBounded(labelList, "，", 420) + "。";
             ModpackInspectionPort.Page<ModpackInspectionPort.ModSummary> modPage =
                     knowledgePort.searchMods("", false, 0, MAX_MOD_LIST_CONTENT);
-            ModpackToolHandlers.LineBuffer listBuf =
-                    new ModpackToolHandlers.LineBuffer(PlanningToolResult.MAX_CONTENT_CHARS, 180);
             int totalMatched = modPage != null ? modPage.totalMatched() : installed.size();
             List<ModpackInspectionPort.ModSummary> pageMods = modPage != null ? modPage.items() : List.of();
             boolean hasMore = modPage != null ? modPage.hasMore() : installed.size() > MAX_MOD_LIST_CONTENT;
-            listBuf.addLine("已安装模组列表：totalMatched=" + totalMatched
-                    + " | returned=" + pageMods.size()
-                    + " | hasMore=" + hasMore);
+            String listHeaderPrefix = "已安装模组列表：totalMatched=" + totalMatched;
+            ModpackToolHandlers.LineBuffer listBuf = new ModpackToolHandlers.LineBuffer(
+                    PlanningToolResult.MAX_CONTENT_CHARS, 180 + listHeaderPrefix.length() + 64);
             int shown = 0;
             for (int i = 0; i < pageMods.size(); i++) {
                 ModpackInspectionPort.ModSummary ms = pageMods.get(i);
@@ -956,7 +954,9 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                 }
                 shown++;
             }
-            String listFooter = (hasMore || shown < pageMods.size())
+            boolean moreRemaining = hasMore || shown < pageMods.size();
+            String listHeader = listHeaderPrefix + " | returned=" + shown + " | hasMore=" + moreRemaining;
+            String listFooter = moreRemaining
                     ? "提示：更多模组请调用 search_mods(offset=" + shown + ", limit=40) 分页查看。"
                     : "";
             Map<String, Object> data = new LinkedHashMap<>();
@@ -985,7 +985,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     List.of(ev),
                     List.of(),
                     cap < installed.size() ? List.of("mod_list_bounded") : List.of())
-                    .withContent(listBuf.finish(listFooter), false);
+                    .withContent(listBuf.finishWithHeader(listHeader, listFooter), false);
         }
 
         ModOwnershipResolution ownership = knowledgePort.resolveObjectOwnership(query, moduleHint.isEmpty() ? null : moduleHint);
@@ -2616,12 +2616,19 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             ExternalDocumentEvidence raw, VersionHints versionHints) {
         ScrubOutcome cleanTitle = sanitizeUntrustedSnippet(raw.title());
         ScrubOutcome cleanSource = sanitizeUntrustedSnippet(raw.sourceName());
-        ScrubOutcome cleanExcerpt = sanitizeUntrustedSnippet(raw.excerpt());
+        ScrubOutcome cleanExcerpt = sanitizeUntrustedMultiline(
+                stripSectionCodes(raw.excerpt()), ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
 
-        // Also strip accidental embedded secrets/paths from external excerpts
+        // Also strip accidental embedded secrets/paths from external excerpts while preserving row/paragraph breaks
         String finalExcerpt = SECRET_PATTERN.matcher(cleanExcerpt.text()).replaceAll("[REDACTED]");
-        finalExcerpt = PATH_PATTERN.matcher(finalExcerpt).replaceAll("[REDACTED]");
-        finalExcerpt = InstalledModMetadata.sanitizeInline(finalExcerpt, ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
+        finalExcerpt = PATH_PATTERN.matcher(finalExcerpt).replaceAll("[REDACTED]").trim();
+        if (finalExcerpt.length() > ExternalDocumentEvidence.MAX_EXCERPT_CHARS) {
+            int end = ExternalDocumentEvidence.MAX_EXCERPT_CHARS;
+            if (Character.isHighSurrogate(finalExcerpt.charAt(end - 1))) {
+                end--;
+            }
+            finalExcerpt = finalExcerpt.substring(0, end).trim();
+        }
 
         boolean stripped = raw.sanitizedInjectionStripped()
                 || cleanTitle.scrubbed()
@@ -2655,6 +2662,23 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                 stripped,
                 versionMismatch,
                 raw.retrievedAtMs());
+    }
+
+    private static String stripSectionCodes(String raw) {
+        if (raw == null || raw.indexOf('\u00A7') < 0) {
+            return raw == null ? "" : raw;
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\u00A7' && i + 1 < raw.length()
+                    && raw.charAt(i + 1) != '\n' && raw.charAt(i + 1) != '\r') {
+                i++;
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     static ScrubOutcome sanitizeUntrustedSnippet(String raw) {
@@ -3177,6 +3201,11 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     }
 
     private DataFreshness effectivePortFreshness(DataFreshness base, long publishedBefore) {
+        return effectivePortFreshness(knowledgePort, base, publishedBefore);
+    }
+
+    static DataFreshness effectivePortFreshness(
+            ModpackKnowledgePort knowledgePort, DataFreshness base, long publishedBefore) {
         DataFreshness safeBase = base == null
                 ? DataFreshness.unknown("local_modpack_index", "freshness_unspecified")
                 : base;
@@ -3270,7 +3299,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         return a + "," + b;
     }
 
-    private static PlanningToolResult indexNotReadyResult(
+    static PlanningToolResult indexNotReadyResult(
             String callId,
             String toolName,
             String evidenceId,

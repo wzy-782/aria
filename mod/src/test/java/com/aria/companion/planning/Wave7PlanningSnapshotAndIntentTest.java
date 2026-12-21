@@ -178,11 +178,27 @@ class Wave7PlanningSnapshotAndIntentTest {
             assertEquals(PlanningGoalAction.PROPOSE_ONLY, bundle.goalAction(), msg);
         }
 
-        // "Which one first?" matches hasOpenPlanningSignal and activates planning
-        // (note: pre-existing EN_ORDINAL_SELECTION_RE also matches the token "first").
+        // "Which one first?" opens planning instead of being hijacked into SELECT_GOAL by bare "first".
         assertTrue(PlanningIntentClassifier.hasOpenPlanningSignal("which one first?"));
         assertFalse(PlanningIntentClassifier.isDirectFactualPassthrough("Which one first?", null, false, false));
-        assertTrue(service.preparePlanningTurn("pl-first", SESSION, "Which one first?", scene, null).planningActive());
+        PlanningTurnBundle firstBundle = service.preparePlanningTurn("pl-first", SESSION, "Which one first?", scene, null);
+        assertTrue(firstBundle.planningActive());
+        assertEquals("OPEN_ADVENTURE_PLANNING", firstBundle.planningIntent());
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, firstBundle.goalAction());
+        assertEquals(
+                PlanningIntentClassifier.Intent.OPEN_ADVENTURE_PLANNING,
+                PlanningIntentClassifier.classifySnapshotTurn(
+                        "Which one first?", PlanningSnapshotInput.ExplicitDecisionDelta.none(), true, false));
+        assertEquals(
+                PlanningIntentClassifier.Intent.OPEN_ADVENTURE_PLANNING,
+                PlanningIntentClassifier.classifySnapshotTurn(
+                        "I don't understand these routes. Which one first?",
+                        PlanningSnapshotInput.ExplicitDecisionDelta.none(), true, false));
+        assertEquals(
+                PlanningIntentClassifier.Intent.SELECT_GOAL,
+                PlanningIntentClassifier.classifySnapshotTurn(
+                        "Which one first? Let's pick option 2.",
+                        PlanningSnapshotInput.ExplicitDecisionDelta.none(), true, false));
 
         // Teaching/clarification + bare "which one" stays ASK_CLARIFICATION, while route-specific opens planning
         assertEquals(
@@ -197,11 +213,37 @@ class Wave7PlanningSnapshotAndIntentTest {
                         PlanningSnapshotInput.ExplicitDecisionDelta.none(), false, false));
     }
 
+    @Test
+    void liveSnapshotMarksInstalledModsIncompleteWhenOverviewNotReady() {
+        List<InstalledModMetadata> installed = List.of(
+                InstalledModMetadata.minimal("minecraft", "Minecraft", "1.21.1", "1.21.1", "neoforge", true),
+                InstalledModMetadata.minimal("examplemod", "Example Mod", "1.0.0", "1.21.1", "neoforge", true));
+        StubCatalogKnowledgePort knowledge = new StubCatalogKnowledgePort(
+                installed, List.of(), List.of(), ModpackIdentity.EMPTY);
+        knowledge.indexReady = false;
+
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        LivePlanningSnapshotBuilder builder = new LivePlanningSnapshotBuilder(
+                knowledge, inv, vis, FilePlanningMemoryStore.inMemory(), () -> NOW_MS);
+        PlanningSnapshotInput snapshot = builder.build(
+                "req-unready", SESSION, "What should we do next?", null, null, PlanningQueryBudgetTracker.defaults());
+        PlanningEvidenceItem modsEv = snapshot.activeEvidence().stream()
+                .filter(e -> "installed_mods".equals(e.kind()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(EvidenceStatus.INCOMPLETE, modsEv.status());
+        assertEquals(Boolean.FALSE, modsEv.data().get("index_ready"));
+        assertEquals("index_not_ready", modsEv.unknownReason());
+        assertTrue(modsEv.summary().contains("未就绪"));
+    }
+
     private static final class StubCatalogKnowledgePort implements ModpackKnowledgePort {
         private final List<InstalledModMetadata> installed;
         private final List<ModSummary> topContent;
         private final List<DimensionInfo> dims;
         private final ModpackIdentity pack;
+        boolean indexReady = true;
 
         StubCatalogKnowledgePort(
                 List<InstalledModMetadata> installed,
@@ -243,7 +285,7 @@ class Wave7PlanningSnapshotAndIntentTest {
             return new ModpackOverview(
                     pack, "1.21.1", "neoforge",
                     installed.size(), topContent.size(), installed.size() - topContent.size(),
-                    12000, 350, 8000, dims, topContent.subList(0, cap), true);
+                    12000, 350, 8000, dims, topContent.subList(0, cap), indexReady);
         }
     }
 }

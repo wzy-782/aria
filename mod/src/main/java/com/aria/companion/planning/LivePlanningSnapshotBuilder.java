@@ -1226,6 +1226,8 @@ final class LivePlanningSnapshotBuilder {
         if (!dimIds.isEmpty()) {
             payload.put("dimensions", List.copyOf(dimIds));
         }
+        boolean indexReady = safeOverview.indexReady();
+        payload.put("index_ready", indexReady);
         payload.put("truncated", nonVanilla.size() > limit);
         payload.put("mods", List.copyOf(modMaps));
 
@@ -1253,18 +1255,22 @@ final class LivePlanningSnapshotBuilder {
         }
         summary.append("；主要/相关模组")
                 .append(nonVanilla.size() > limit ? "（前 " + limit + " 个）" : "")
-                .append("：").append(String.join("、", names)).append("。");
+                .append("：").append(String.join("、", names));
+        if (!indexReady) {
+            summary.append("（本地索引未就绪，统计与维度可能不完整）");
+        }
+        summary.append("。");
 
         return new PlanningEvidenceItem(
                 "ev-live-installed-mods",
                 "installed_mods",
-                EvidenceStatus.VERIFIED_CURRENT,
+                indexReady ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.INCOMPLETE,
                 nowMs,
-                0L,
+                indexReady ? 0L : null,
                 "ModpackKnowledgePort.getModpackOverview",
                 summary.toString(),
                 false,
-                "",
+                indexReady ? "" : "index_not_ready",
                 Map.copyOf(payload));
     }
 

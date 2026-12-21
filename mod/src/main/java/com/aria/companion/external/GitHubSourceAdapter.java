@@ -439,6 +439,11 @@ public final class GitHubSourceAdapter {
             Set<String> seenUrls,
             FailureTracker failure,
             CacheTracker cacheTracker) {
+        // parseAndRankMatchingDocsFiles always returns empty when there are no target words (e.g. MOD + blank query).
+        if (PassageSelector.extractSubjectOrQueryContentWords(
+                request.sanitizedQuery(), request.lookupDescriptorOrNull()).isEmpty()) {
+            return;
+        }
         Optional<String> encodedDocsPath = encodeSafePath(docsSubPath);
         if (encodedDocsPath.isEmpty()) {
             return;
@@ -695,14 +700,17 @@ public final class GitHubSourceAdapter {
         ExtractedDocument extracted = isHtml
                 ? TextAndHtmlExtractor.extractHtml(sub.bodyText(), baseUri, modName, modId)
                 : TextAndHtmlExtractor.extractMarkdown(sub.bodyText(), baseUri, modName, modId);
+        String genericTitle = repoRef.ownerRepo() + " Wiki";
         String title = PassageSelector.capTitle(
-                extracted.title().isEmpty() ? (repoRef.ownerRepo() + " Wiki") : extracted.title());
+                extracted.title().isEmpty() ? genericTitle : extracted.title());
         if (!PassageSelector.hasSubstantiveBody(title, extracted.text())) {
             if (isHtml && !failure.isTerminalStop()
                     && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
                     && !isCancelled(cancellationToken)) {
+                String preferredTitle = (!extracted.title().isBlank()
+                        && !extracted.title().equalsIgnoreCase(genericTitle)) ? title : "";
                 tryFetchRawWikiSubpage(
-                        subpageUrl, repoRef, request, modId, modName, modVer, mcVer,
+                        subpageUrl, preferredTitle, repoRef, request, modId, modName, modVer, mcVer,
                         deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
             }
             return;
@@ -723,6 +731,7 @@ public final class GitHubSourceAdapter {
 
     private void tryFetchRawWikiSubpage(
             String subpageUrl,
+            String preferredTitle,
             GitHubRepoRef repoRef,
             RetrievalRequest request,
             String modId,
@@ -752,14 +761,37 @@ public final class GitHubSourceAdapter {
         }
         String rawWikiUrl = "https://" + GITHUB_RAW_HOST + "/wiki/" + encodeSegment(repoRef.owner())
                 + "/" + encodeSegment(repoRef.repo()) + "/" + encodedSub.get() + ".md";
+        String resolvedTitle = preferredTitle.isBlank() ? wikiSlugTitle(subpageUrl) : preferredTitle;
         fetchMarkdownFile(
-                rawWikiUrl, subpageUrl, repoRef, request, modId, modName, modVer, mcVer,
+                rawWikiUrl, subpageUrl, resolvedTitle, repoRef, request, modId, modName, modVer, mcVer,
                 deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
     }
 
     private void fetchMarkdownFile(
             String rawUrl,
             String canonicalHtmlUrl,
+            GitHubRepoRef repoRef,
+            RetrievalRequest request,
+            String modId,
+            String modName,
+            String modVer,
+            String mcVer,
+            long deadlineEpochMs,
+            CancellationToken cancellationToken,
+            List<ExternalDocumentEvidence> collected,
+            List<PageProvenance> provenances,
+            Set<String> seenUrls,
+            FailureTracker failure,
+            CacheTracker cacheTracker) {
+        fetchMarkdownFile(
+                rawUrl, canonicalHtmlUrl, "", repoRef, request, modId, modName, modVer, mcVer,
+                deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
+    }
+
+    private void fetchMarkdownFile(
+            String rawUrl,
+            String canonicalHtmlUrl,
+            String preferredTitle,
             GitHubRepoRef repoRef,
             RetrievalRequest request,
             String modId,
@@ -799,8 +831,10 @@ public final class GitHubSourceAdapter {
             return;
         }
 
-        String title = PassageSelector.capTitle(
-                extracted.title().isEmpty() ? repoRef.ownerRepo() : extracted.title());
+        String rawTitle = !preferredTitle.isBlank()
+                ? preferredTitle
+                : (extracted.title().isEmpty() ? repoRef.ownerRepo() : extracted.title());
+        String title = PassageSelector.capTitle(rawTitle);
         CachedPage page = new CachedPage(
                 "GitHub (" + repoRef.ownerRepo() + ")",
                 displayUrl,
@@ -1110,6 +1144,13 @@ public final class GitHubSourceAdapter {
         }
         boolean mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
                 page.pageModVersion(), page.pageMcVersion(), page.title(), request);
+        if (!mismatch) {
+            String slugTitle = wikiSlugTitle(page.canonicalUrl());
+            if (!slugTitle.isEmpty()) {
+                mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
+                        page.pageModVersion(), page.pageMcVersion(), slugTitle, request);
+            }
+        }
         collected.add(new ExternalDocumentEvidence(
                 PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                 page.sourceName(),
@@ -1378,9 +1419,23 @@ public final class GitHubSourceAdapter {
         }
     }
 
+    private static String wikiSlugTitle(String url) {
+        Optional<GitHubRepoRef> ref = parseGitHubUrl(url);
+        if (ref.isEmpty() || !ref.get().isWiki() || ref.get().subPath().isEmpty()) {
+            return "";
+        }
+        String sub = ref.get().subPath();
+        int slash = sub.lastIndexOf('/');
+        String leaf = slash >= 0 ? sub.substring(slash + 1) : sub;
+        if (leaf.endsWith(".md")) {
+            leaf = leaf.substring(0, leaf.length() - 3);
+        }
+        return leaf.replace('-', ' ').replace('_', ' ').trim();
+    }
+
     private static boolean hasSpecificObjectOrTopic(
             RetrievalRequest request, ExternalKnowledgeLookupDescriptor descriptor) {
-        if (descriptor != null && (!descriptor.registryId().isBlank() || !descriptor.displayName().isBlank())) {
+        if (PassageSelector.hasSpecificObject(descriptor)) {
             return true;
         }
         String q = request.sanitizedQuery().trim();

@@ -553,4 +553,85 @@ class Wave7ExternalQualityTest {
         assertEquals(calls, fetch.urls.size());
         assertTrue(cached.documents().getFirst().versionMismatchPossible());
     }
+
+    @Test
+    void rejectsStaleCachedGenericModReadmeAndFetchesRelevantWikiPage(@TempDir Path tempDir) {
+        String repo = "https://github.com/exampleorg/ExampleMobs";
+        ExternalKnowledgeLookupDescriptor desc = modDescriptor("examplemobs", "Example Mobs", List.of(repo));
+        RetrievalRequest req = lookup("raven tame", desc, 1);
+        String cacheSource = "query:mod:examplemobs";
+        String queryKey = SourceDiscoveryOrchestrator.buildQueryCacheKey(req, desc, "examplemobs");
+        CachedPage staleReadme = new CachedPage(
+                "GitHub (exampleorg/ExampleMobs)",
+                repo,
+                "Example Mobs",
+                "examplemobs",
+                "",
+                "",
+                "Example Mobs adds many creatures across forests, oceans, and deserts.",
+                BASE_TIME_MS);
+
+        ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                () -> tempDir.resolve("stale_readme"), CLOCK, 32, 1024 * 1024L);
+        cache.putQueryResult(cacheSource, queryKey, "1.0.0", "1.21.1", List.of(staleReadme), 3600L);
+        StubFetchClient live = new StubFetchClient(Map.of(
+                repo + "/wiki", "<main><a href=\"/exampleorg/ExampleMobs/wiki/Raven\">Raven</a></main>",
+                repo + "/wiki/Raven", """
+                        <html><head><title>Raven</title></head><body><main><div id="wiki-body">
+                        <p>Ravens are clever birds that you can tame by tossing pumpkin seeds near them.</p>
+                        </div></main></body></html>
+                        """));
+        RetrievalResponse res = new SourceDiscoveryOrchestrator(live, cache, CLOCK)
+                .retrieve(req, DEADLINE_MS, CancellationToken.NONE);
+        assertEquals(RetrievalStatus.OK, res.status());
+        assertFalse(res.fromCache());
+        assertEquals(repo + "/wiki/Raven", res.documents().getFirst().sourceUrl());
+    }
+
+    @Test
+    void rawWikiFallbackPreservesVersionedTitleForMismatchDetection() {
+        String wiki = "https://github.com/exampleorg/skydrakes/wiki";
+        String subpage = wiki + "/1.20.4-Dragon-Breed";
+        String rawMd = "https://raw.githubusercontent.com/wiki/exampleorg/skydrakes/1.20.4-Dragon-Breed.md";
+        ExternalKnowledgeLookupDescriptor desc = modDescriptor("skydrakes", "SkyDrakes", List.of(wiki));
+        StubFetchClient fetch = new StubFetchClient(Map.of(
+                wiki, "<main><a href=\"/exampleorg/skydrakes/wiki/1.20.4-Dragon-Breed\">1.20.4 Dragon Breed</a></main>",
+                subpage, """
+                        <html><head><title>1.20.4 Dragon Breed · exampleorg/skydrakes Wiki · GitHub</title></head>
+                        <body><main><div id="wiki-body"><h2>1.20.4 Dragon Breed</h2></div></main></body></html>
+                        """,
+                rawMd, "## Overview\nFire dragon breeds hatch near magma blocks in warm caverns."));
+        var out = new GitHubSourceAdapter(fetch, null, CLOCK)
+                .retrieve(wiki, lookup("dragon breed", desc, 1), 1, DEADLINE_MS, CancellationToken.NONE);
+        assertEquals(1, out.documents().size());
+        assertTrue(out.documents().getFirst().title().startsWith("1.20.4 Dragon Breed"),
+                out.documents().getFirst().title());
+        assertTrue(out.documents().getFirst().versionMismatchPossible());
+
+        // Even when the HTML title is the generic fallback, the slug title preserves the version mismatch.
+        StubFetchClient genericTitleFetch = new StubFetchClient(Map.of(
+                wiki, "<main><a href=\"/exampleorg/skydrakes/wiki/1.20.4-Dragon-Breed\">1.20.4 Dragon Breed</a></main>",
+                subpage, "<html><head><title>exampleorg/skydrakes Wiki</title></head><body><main></main></body></html>",
+                rawMd, "## Overview\nFire dragon breeds hatch near magma blocks in warm caverns."));
+        var genericOut = new GitHubSourceAdapter(genericTitleFetch, null, CLOCK)
+                .retrieve(wiki, lookup("dragon breed", desc, 1), 1, DEADLINE_MS, CancellationToken.NONE);
+        assertEquals(1, genericOut.documents().size());
+        assertTrue(genericOut.documents().getFirst().versionMismatchPossible());
+    }
+
+    @Test
+    void hasSubstantiveBodyHandlesCaseExpandingTitleAndModOverviewSkipsDocsListing() {
+        assertFalse(PassageSelector.hasSubstantiveBody("\u0130", "\u0130:"));
+        assertTrue(PassageSelector.hasSubstantiveBody("\u0130", "\u0130: This tool emits a clear sound."));
+
+        String repo = "https://github.com/exampleorg/ExampleMobs";
+        ExternalKnowledgeLookupDescriptor mod = modDescriptor("examplemobs", "Example Mobs", List.of(repo));
+        StubFetchClient fetch = new StubFetchClient(Map.of(
+                "https://api.github.com/repos/exampleorg/ExampleMobs/readme",
+                "# Example Mobs\n\nExample Mobs adds many creatures across forests, oceans, and deserts.\n"));
+        var out = new GitHubSourceAdapter(fetch, null, CLOCK)
+                .retrieve(repo, lookup("", mod, 1), 1, DEADLINE_MS, CancellationToken.NONE);
+        assertEquals(1, out.documents().size());
+        assertEquals(List.of("https://api.github.com/repos/exampleorg/ExampleMobs/readme"), fetch.urls);
+    }
 }

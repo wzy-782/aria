@@ -36,7 +36,7 @@ public final class LocalGuideIndex {
         }
     }
 
-    private record Match(int score, GuideHit hit) {}
+    private record Match(int score, StoredArticle article, int at) {}
 
     private record StoredArticle(
             String modId,
@@ -233,7 +233,18 @@ public final class LocalGuideIndex {
                 best = better(best, index.matches.get(mod + "#" + label.toLowerCase(Locale.ROOT)));
             }
         }
-        return best == null ? Optional.empty() : Optional.of(best.hit());
+        return best == null ? Optional.empty() : Optional.of(toGuideHit(best));
+    }
+
+    private static GuideHit toGuideHit(Match match) {
+        String text = match.article().text();
+        // Keep the actual mention even when it occurs deep in an unrelated creature article.
+        int from = Math.max(0, Math.min(match.at() - 200, text.length() - EXCERPT_LENGTH));
+        if (from > 0 && Character.isLowSurrogate(text.charAt(from))) from--;
+        int end = Math.min(text.length(), from + EXCERPT_LENGTH);
+        if (end > from && end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        String excerpt = InstalledModMetadata.sanitizeInline(text.substring(from, end), EXCERPT_LENGTH);
+        return new GuideHit(match.article().title(), excerpt);
     }
 
     private Page<LocalGuidePort.GuideSearchHit> searchArticles(String query, String modId, int offset, int limit) {
@@ -273,7 +284,7 @@ public final class LocalGuideIndex {
         List<ScoredArticle> fullMatches = new ArrayList<>();
         List<ScoredArticle> partialMatches = new ArrayList<>();
         for (StoredArticle article : pool) {
-            String lowerText = article.text().toLowerCase(Locale.ROOT);
+            String text = article.text();
             int phraseScore = 0;
             int firstAt = -1;
             for (int i = 0; i < phrases.size(); i++) {
@@ -287,7 +298,7 @@ public final class LocalGuideIndex {
                 } else if (article.lowerId().contains(p)) {
                     phraseScore = Math.max(phraseScore, 50 - penalty);
                 }
-                int idx = lowerText.indexOf(p);
+                int idx = indexOfIgnoreCase(text, p);
                 if (idx >= 0) {
                     phraseScore = Math.max(phraseScore, 40 - penalty);
                     if (firstAt < 0 || idx < firstAt) firstAt = idx;
@@ -309,7 +320,7 @@ public final class LocalGuideIndex {
                         hit = true;
                         idHit = true;
                     }
-                    int idx = lowerText.indexOf(alt);
+                    int idx = indexOfIgnoreCase(text, alt);
                     if (idx >= 0) {
                         hit = true;
                         if (firstAt < 0 || idx < firstAt) firstAt = idx;
@@ -342,6 +353,27 @@ public final class LocalGuideIndex {
             hits.add(toHit(s.article(), s.firstAt()));
         }
         return new Page<>(hits, sliced.totalMatched(), sliced.offset(), sliced.limit(), sliced.hasMore());
+    }
+
+    private static int indexOfIgnoreCase(String haystack, String needle) {
+        int nLen = needle.length();
+        if (nLen == 0) return 0;
+        int max = haystack.length() - nLen;
+        if (max < 0) return -1;
+        char first = needle.charAt(0);
+        char firstLower = Character.toLowerCase(first);
+        char firstUpper = Character.toUpperCase(first);
+        boolean cased = firstLower != firstUpper;
+        for (int i = 0; i <= max; i++) {
+            char c = haystack.charAt(i);
+            if (c != firstLower && (!cased || (c != firstUpper && (c < 128 || Character.toUpperCase(c) != firstUpper)))) {
+                continue;
+            }
+            if (nLen == 1 || haystack.regionMatches(true, i + 1, needle, 1, nLen - 1)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private List<String> expandTerm(String term) {
@@ -566,23 +598,47 @@ public final class LocalGuideIndex {
         return cleaned.injectionStripped() ? "" : SharedMemoryPrivacyFilter.sanitizeForStorage(cleaned.text(), text.length());
     }
 
+    private static boolean isUnsafeArticleText(String text, String collapsed) {
+        if (SYSTEM_FENCE.matcher(text).find()) return true;
+        if (ARTICLE_UNSAFE.matcher(text).find()
+                || (collapsed != text && ARTICLE_UNSAFE.matcher(collapsed).find())) {
+            return true;
+        }
+        if (ExternalDocumentSanitizer.sanitizeUntrustedText(text).injectionStripped()) return true;
+        return collapsed != text && ExternalDocumentSanitizer.sanitizeUntrustedText(collapsed).injectionStripped();
+    }
+
     private static String cleanArticle(String raw) {
         if (raw == null || raw.isBlank()) return "";
         if (SYSTEM_FENCE.matcher(normalizeLines(raw)).find()) return "";
         String text = stripMarkup(raw);
         if (text.isBlank()) return "";
         String collapsed = text.indexOf('\n') >= 0 ? text.replace('\n', ' ') : text;
-        if (ARTICLE_UNSAFE.matcher(text).find() || ARTICLE_UNSAFE.matcher(collapsed).find()) return "";
-        if (ExternalDocumentSanitizer.sanitizeUntrustedText(text).injectionStripped()) return "";
-        if (collapsed != text && ExternalDocumentSanitizer.sanitizeUntrustedText(collapsed).injectionStripped()) {
-            return "";
-        }
+        if (isUnsafeArticleText(text, collapsed)) return "";
         // Strip residual non-HTML markup tags (e.g. GuideME widgets) only after injection checks pass.
         if (text.indexOf('<') >= 0) {
-            text = RESIDUAL_TAG.matcher(text).replaceAll("").strip();
-            if (text.isBlank()) return "";
-            collapsed = text.indexOf('\n') >= 0 ? text.replace('\n', ' ') : text;
-            if (ARTICLE_UNSAFE.matcher(collapsed).find()) return "";
+            boolean changed = false;
+            boolean exhausted = true;
+            for (int pass = 0; pass < 4; pass++) {
+                Matcher m = RESIDUAL_TAG.matcher(text);
+                if (!m.find()) {
+                    exhausted = false;
+                    break;
+                }
+                changed = true;
+                // Reject tokens split solely by an inline tag (e.g. sys<x>tem:, <|tool_<x>call|>).
+                String joined = m.replaceAll("");
+                String joinedCollapsed = joined.indexOf('\n') >= 0 ? joined.replace('\n', ' ') : joined;
+                if (isUnsafeArticleText(joined, joinedCollapsed)) return "";
+                text = m.replaceAll(" ");
+            }
+            if (exhausted && RESIDUAL_TAG.matcher(text).find()) return "";
+            if (changed) {
+                text = HSPACE.matcher(text).replaceAll(" ").strip();
+                if (text.isBlank()) return "";
+                collapsed = text.indexOf('\n') >= 0 ? text.replace('\n', ' ') : text;
+                if (isUnsafeArticleText(text, collapsed)) return "";
+            }
         }
         if (SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(collapsed)) return "";
         return text;
@@ -604,13 +660,26 @@ public final class LocalGuideIndex {
 
     /** Constructed off-thread; no resources, parsed books or mutable maps survive publication. */
     public static final class Builder {
+        private final int maxArticles;
+        private final int maxTotalArticleBytes;
         private final Map<String, String> english = new HashMap<>();
         private final Map<String, String> chinese = new HashMap<>();
         private final Map<String, Match> matches = new HashMap<>();
         private final List<StoredArticle> allArticles = new ArrayList<>();
         private final Map<String, List<StoredArticle>> articlesByMod = new LinkedHashMap<>();
         private final Map<String, Map<String, StoredArticle>> articlesByModAndId = new LinkedHashMap<>();
+        private final List<PendingLang> pendingLang = new ArrayList<>();
         private int totalArticleBytes;
+        private int pendingLangBytes;
+
+        public Builder() {
+            this(MAX_ARTICLES, MAX_TOTAL_ARTICLE_BYTES);
+        }
+
+        Builder(int maxArticles, int maxTotalArticleBytes) {
+            this.maxArticles = Math.max(0, maxArticles);
+            this.maxTotalArticleBytes = Math.max(0, maxTotalArticleBytes);
+        }
 
         public void addMod(String mod, Map<String, String> en, Map<String, String> zh, List<Article> articles) {
             if (mod == null || mod.isBlank()) return;
@@ -620,28 +689,51 @@ public final class LocalGuideIndex {
             List<Article> safeArticles = articles == null ? List.of() : articles;
             boolean indexLang = !"aria".equals(normMod);
             boolean hasLangInfo = indexLang && (hasAnyLangInfo(safeEn) || hasAnyLangInfo(safeZh));
-            boolean hasArticles = !safeArticles.isEmpty() || hasLangInfo;
 
             NameNode names = new NameNode();
-            addNames(normMod, safeEn, english, names, hasArticles);
-            addNames(normMod, safeZh, chinese, names, hasArticles);
+            addNames(normMod, safeEn, english, names, !safeArticles.isEmpty());
+            addNames(normMod, safeZh, chinese, names, !safeArticles.isEmpty());
 
             for (Article article : safeArticles) {
-                if (article != null) {
+                if (article == null) continue;
+                if (isLangInfoKind(article.sourceKind())) {
+                    deferLang(normMod, article, true);
+                } else {
                     indexArticle(normMod, article, names, true);
                 }
             }
-            if (hasLangInfo) {
+            if (hasLangInfo && canDeferLang()) {
                 for (var entry : buildLangArticles(normMod, "en_us", false, safeEn, english)) {
-                    indexArticle(normMod, entry.article(), names, entry.objectScoped());
+                    deferLang(normMod, entry.article(), entry.objectScoped());
                 }
                 for (var entry : buildLangArticles(normMod, "zh_cn", true, safeZh, chinese)) {
-                    indexArticle(normMod, entry.article(), names, entry.objectScoped());
+                    deferLang(normMod, entry.article(), entry.objectScoped());
                 }
             }
         }
 
         private record LangArticle(Article article, boolean objectScoped) {}
+
+        private record PendingLang(String mod, Article article, boolean indexSlug) {}
+
+        private static boolean isLangInfoKind(String sourceKind) {
+            return sourceKind != null && "lang_info".equalsIgnoreCase(sourceKind.trim());
+        }
+
+        private boolean canDeferLang() {
+            return allArticles.size() < maxArticles
+                    && totalArticleBytes < maxTotalArticleBytes
+                    && pendingLang.size() < maxArticles
+                    && pendingLangBytes < maxTotalArticleBytes;
+        }
+
+        private void deferLang(String mod, Article article, boolean indexSlug) {
+            if (!canDeferLang() || article.text() == null) return;
+            int bytes = Math.min(MAX_ARTICLE_BYTES, article.text().getBytes(StandardCharsets.UTF_8).length);
+            if (bytes > maxTotalArticleBytes - pendingLangBytes) return;
+            pendingLang.add(new PendingLang(mod, article, indexSlug));
+            pendingLangBytes += bytes;
+        }
 
         private static boolean hasAnyLangInfo(Map<String, String> source) {
             for (String k : source.keySet()) {
@@ -727,12 +819,21 @@ public final class LocalGuideIndex {
             }
             if (LANG_LEADING_BUCKETS.contains(parts[0])) {
                 List<String> rest = nonModSegments(mod, parts, 1);
+                if (rest.size() >= 2 && LANG_OBJECT_PREFIXES.contains(rest.get(0))) {
+                    return new LangTopic(rest.get(0) + "/" + rest.get(1), rest.get(1),
+                            rest.get(0) + "." + mod + "." + rest.get(1), true);
+                }
                 if (rest.size() >= 2) {
                     return new LangTopic(parts[0] + "/" + rest.getFirst(), rest.getFirst(), "", false);
                 }
                 return new LangTopic(parts[0], parts[0], "", false);
             }
             List<String> rest = nonModSegments(mod, parts, 0);
+            if (rest.size() >= 3 && LANG_LEADING_BUCKETS.contains(rest.get(0))
+                    && LANG_OBJECT_PREFIXES.contains(rest.get(1))) {
+                return new LangTopic(rest.get(1) + "/" + rest.get(2), rest.get(2),
+                        rest.get(1) + "." + mod + "." + rest.get(2), true);
+            }
             if (rest.size() >= 3) {
                 return new LangTopic(rest.get(0) + "/" + rest.get(1), rest.get(1), "", false);
             }
@@ -812,6 +913,7 @@ public final class LocalGuideIndex {
         }
 
         private void indexArticle(String mod, Article article, NameNode names, boolean indexSlug) {
+            if (allArticles.size() >= maxArticles || totalArticleBytes >= maxTotalArticleBytes) return;
             String title = InstalledModMetadata.sanitizeInline(cleanArticle(article.title()), 120);
             String text = cleanArticle(article.text());
             if (title.isBlank() || title.length() > 96 || text.isBlank()) return;
@@ -830,45 +932,44 @@ public final class LocalGuideIndex {
             String note = InstalledModMetadata.sanitizeInline(article.note(), 200);
 
             int bytes = text.getBytes(StandardCharsets.UTF_8).length;
-            if (allArticles.size() < MAX_ARTICLES && totalArticleBytes + bytes <= MAX_TOTAL_ARTICLE_BYTES) {
-                Map<String, StoredArticle> byId = articlesByModAndId.computeIfAbsent(mod, ignored -> new LinkedHashMap<>());
-                String storedId = rawId;
-                String lowerId = storedId.toLowerCase(Locale.ROOT);
-                if (byId.containsKey(lowerId)) {
-                    int suffix = 2;
-                    while (byId.containsKey(lowerId + "#" + suffix)) suffix++;
-                    storedId = storedId + "#" + suffix;
-                    lowerId = storedId.toLowerCase(Locale.ROOT);
-                }
-                StoredArticle stored = new StoredArticle(
-                        mod, storedId, filename, title, text, article.chinese(), kind, note,
-                        lowerId, title.toLowerCase(Locale.ROOT), fileSlug);
-                byId.put(lowerId, stored);
-                articlesByMod.computeIfAbsent(mod, ignored -> new ArrayList<>()).add(stored);
-                allArticles.add(stored);
-                totalArticleBytes += bytes;
+            if (allArticles.size() >= maxArticles || bytes > maxTotalArticleBytes - totalArticleBytes) return;
+            Map<String, StoredArticle> byId = articlesByModAndId.computeIfAbsent(mod, ignored -> new LinkedHashMap<>());
+            String storedId = rawId;
+            String lowerId = storedId.toLowerCase(Locale.ROOT);
+            if (byId.containsKey(lowerId)) {
+                int suffix = 2;
+                while (byId.containsKey(lowerId + "#" + suffix)) suffix++;
+                storedId = storedId + "#" + suffix;
+                lowerId = storedId.toLowerCase(Locale.ROOT);
             }
+            StoredArticle stored = new StoredArticle(
+                    mod, storedId, filename, title, text, article.chinese(), kind, note,
+                    lowerId, title.toLowerCase(Locale.ROOT), fileSlug);
+            byId.put(lowerId, stored);
+            articlesByMod.computeIfAbsent(mod, ignored -> new ArrayList<>()).add(stored);
+            allArticles.add(stored);
+            totalArticleBytes += bytes;
 
             // Full guides outrank lang_info in lookup(); prefer Chinese within each tier.
             int language = article.chinese() ? 1 : 0;
             int exactScore = (langInfo ? 4 : 8) + language;
             int mentionScore = (langInfo ? 2 : 6) + language;
             if (indexSlug) {
-                put(mod + "@" + fileSlug, exactScore, title, text, 0);
-                put(mod + "@" + slug(title), exactScore, title, text, 0);
+                put(mod + "@" + fileSlug, exactScore, stored, 0);
+                put(mod + "@" + slug(title), exactScore, stored, 0);
             }
             // Mask IDs without shifting excerpt offsets: other:slate is not a mention of "Slate".
             final String indexedText = text;
             String lower = REFERENCE.matcher(indexedText).replaceAll(id -> {
                 if (id.group().startsWith(mod + ":")) {
-                    put(id.group(), exactScore, title, indexedText, id.start());
+                    put(id.group(), exactScore, stored, id.start());
                 }
                 return " ".repeat(id.end() - id.start());
             }).toLowerCase(Locale.ROOT);
             for (int i = 0; i < lower.length(); i++) {
                 String name = names.longestAt(lower, i);
                 if (name != null) {
-                    put(mod + "#" + name, mentionScore, title, indexedText, i);
+                    put(mod + "#" + name, mentionScore, stored, i);
                     i += name.length() - 1;
                 }
             }
@@ -889,20 +990,58 @@ public final class LocalGuideIndex {
             }
         }
 
-        private void put(String key, int score, String title, String text, int at) {
+        private void put(String key, int score, StoredArticle article, int at) {
             Match previous = matches.get(key);
             if (previous != null && previous.score() >= score) return;
             if (previous == null && matches.size() >= MAX_MATCHES) return;
-            // Keep the actual mention even when it occurs deep in an unrelated creature article.
-            int from = Math.max(0, Math.min(at - 200, text.length() - EXCERPT_LENGTH));
-            if (from > 0 && Character.isLowSurrogate(text.charAt(from))) from--;
-            int end = Math.min(text.length(), from + EXCERPT_LENGTH);
-            if (end > from && end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
-            String excerpt = InstalledModMetadata.sanitizeInline(text.substring(from, end), EXCERPT_LENGTH);
-            matches.put(key, new Match(score, new GuideHit(title, excerpt)));
+            matches.put(key, new Match(score, article, at));
+        }
+
+        // Index deferred lang_info only after every mod's real guides, rebuilding one NameNode at a time.
+        private void flushPendingLang() {
+            if (pendingLang.isEmpty()) return;
+            if (allArticles.size() < maxArticles && totalArticleBytes < maxTotalArticleBytes) {
+                Set<String> wantedMods = new LinkedHashSet<>();
+                for (PendingLang entry : pendingLang) wantedMods.add(entry.mod());
+                Map<String, List<String>> namesByMod = new HashMap<>();
+                collectNamesByMod(english, wantedMods, namesByMod);
+                collectNamesByMod(chinese, wantedMods, namesByMod);
+                String currentMod = null;
+                NameNode currentNames = null;
+                for (PendingLang entry : pendingLang) {
+                    if (allArticles.size() >= maxArticles || totalArticleBytes >= maxTotalArticleBytes) break;
+                    if (!entry.mod().equals(currentMod)) {
+                        currentMod = entry.mod();
+                        currentNames = new NameNode();
+                        for (String n : namesByMod.getOrDefault(currentMod, List.of())) {
+                            currentNames.add(n);
+                        }
+                    }
+                    indexArticle(entry.mod(), entry.article(), currentNames, entry.indexSlug());
+                }
+            }
+            pendingLang.clear();
+            pendingLangBytes = 0;
+        }
+
+        private static void collectNamesByMod(
+                Map<String, String> source, Set<String> wantedMods, Map<String, List<String>> out) {
+            for (var entry : source.entrySet()) {
+                String name = entry.getValue();
+                if (name.length() < 2) continue;
+                String k = entry.getKey();
+                int firstDot = k.indexOf('.');
+                int secondDot = firstDot < 0 ? -1 : k.indexOf('.', firstDot + 1);
+                if (secondDot <= firstDot + 1) continue;
+                String mod = k.substring(firstDot + 1, secondDot);
+                if (wantedMods.contains(mod)) {
+                    out.computeIfAbsent(mod, ignored -> new ArrayList<>()).add(name.toLowerCase(Locale.ROOT));
+                }
+            }
         }
 
         public LocalGuideIndex build() {
+            flushPendingLang();
             Map<String, List<StoredArticle>> frozenByMod = new HashMap<>(articlesByMod.size());
             articlesByMod.forEach((k, v) -> frozenByMod.put(k, List.copyOf(v)));
             Map<String, Map<String, StoredArticle>> frozenByModAndId = new HashMap<>(articlesByModAndId.size());

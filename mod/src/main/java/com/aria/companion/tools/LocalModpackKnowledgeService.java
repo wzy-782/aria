@@ -852,7 +852,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 snap.recipesById.size(),
                 snap.dimensions,
                 top,
-                snap.indexReady);
+                snap.indexReady && requestedGeneration.get() <= snap.generation);
     }
 
     @Override
