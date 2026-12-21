@@ -1619,7 +1619,7 @@ public final class BoundedRecipeCodecExtractor {
         return List.copyOf(out);
     }
 
-    private static boolean isNeoForgeEmptyTagPlaceholder(ItemStack stack) {
+    public static boolean isNeoForgeEmptyTagPlaceholder(ItemStack stack) {
         if (stack == null || stack.getItem() != Items.BARRIER) {
             return false;
         }

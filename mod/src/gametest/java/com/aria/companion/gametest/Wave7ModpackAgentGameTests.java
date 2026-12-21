@@ -240,6 +240,21 @@ public final class Wave7ModpackAgentGameTests {
                 if (!fdChests.items().isEmpty()) {
                     throw new AssertionError("chest loot tables must be excluded: " + fdChests.items());
                 }
+                Page<ModDataEntry> artifactsMineshaft =
+                        inspector.searchModData("artifacts", "abandoned_mineshaft", 0, 10);
+                if (!artifactsMineshaft.items().isEmpty()) {
+                    throw new AssertionError(
+                            "injected chest loot tables must be excluded: " + artifactsMineshaft.items());
+                }
+                ModDataRead artifactsChestRead = inspector.readModData(
+                        "artifacts", "data/artifacts/loot_table/inject/chests/abandoned_mineshaft.json", 0, 500);
+                if (artifactsChestRead.found()
+                        || (!"FORBIDDEN".equals(artifactsChestRead.statusCode())
+                                && !"REJECTED".equals(artifactsChestRead.statusCode())
+                                && !"NOT_FOUND".equals(artifactsChestRead.statusCode()))) {
+                    throw new AssertionError(
+                            "injected chest loot table read must be rejected/not found: " + artifactsChestRead);
+                }
 
                 // Real non-executing ASM bytecode summary on modded items.
                 ModBehaviorSummary wrenchAsm = inspector.inspectModBehavior("create:wrench", "", "");
@@ -249,6 +264,12 @@ public final class Wave7ModpackAgentGameTests {
                 ModBehaviorSummary knifeAsm = inspector.inspectModBehavior("farmersdelight:iron_knife", "", "");
                 if (!knifeAsm.found() || knifeAsm.content().isBlank()) {
                     throw new AssertionError("expected farmersdelight:iron_knife ASM summary, got: " + knifeAsm);
+                }
+                ModBehaviorSummary stoveAsm = inspector.inspectModBehavior("farmersdelight:stove", "", "");
+                if (!stoveAsm.found() || !"OK".equals(stoveAsm.statusCode())
+                        || !stoveAsm.className().contains("StoveBlock") || stoveAsm.content().isBlank()) {
+                    throw new AssertionError(
+                            "expected farmersdelight:stove ASM summary for StoveBlock, got: " + stoveAsm);
                 }
                 if (inspector.inspectModBehavior("aria:companion", "", "").found()) {
                     throw new AssertionError("aria:companion ASM inspection must be rejected");

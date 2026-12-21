@@ -1,5 +1,6 @@
 package com.aria.companion.game;
 
+import com.aria.companion.game.recipe.BoundedRecipeCodecExtractor;
 import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ModOwnershipResolution;
@@ -9,12 +10,15 @@ import com.aria.companion.providers.SecretRedactor;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import cpw.mods.jarhandling.SecureJar;
+import cpw.mods.niofs.union.UnionFileSystem;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -22,6 +26,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +37,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -66,7 +72,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.fml.ModList;
-import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.common.crafting.ICustomIngredient;
 import net.neoforged.neoforgespi.language.IModFileInfo;
 
 /**
@@ -78,6 +84,8 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
     static final int MAX_CLASS_FILE_BYTES = 256 * 1024;
     private static final int MIN_DATA_READ_CHARS = 200;
     private static final int DEFAULT_DATA_READ_CHARS = 4_000;
+    static final int MAX_DATA_WALK_ENTRIES = 20_000;
+    static final long MAX_ADVANCEMENT_SCAN_BYTES = 2L * 1024L * 1024L;
     private static final int MAX_WALK_FILES = 4_000;
     private static final int MAX_DATA_WALK_DEPTH = 10;
     private static final int MAX_CLASS_WALK_DEPTH = 16;
@@ -91,13 +99,11 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
     private static final Pattern CLASS_NAME_PATTERN =
             Pattern.compile("[A-Za-z_][A-Za-z0-9_$]*(?:\\.[A-Za-z_][A-Za-z0-9_$]*)*");
 
-    private static final List<String> EXCLUDED_DATA_PREFIXES = List.of(
-            "loot_table/chests/",
-            "loot_tables/chests/",
-            "loot_table/archaeology/",
-            "loot_tables/archaeology/",
-            "loot_table/dispensers/",
-            "loot_tables/dispensers/");
+    private static final Set<String> EXCLUDED_LOOT_TABLE_SEGMENTS = Set.of(
+            "chest", "chests", "archaeology", "dispensers", "pots", "spawners", "vault", "vaults");
+
+    private static final Set<String> EXCLUDED_LOOT_TABLE_TYPES = Set.of(
+            "minecraft:chest", "minecraft:archaeology", "minecraft:vault");
 
     private static final Set<String> EXCLUDED_DATA_SEGMENTS = Set.of(
             "secret", "secrets", "hidden", "spoiler", "spoilers", "private", "quest", "quests");
@@ -144,10 +150,48 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
             if (fileInfo == null || fileInfo.getFile() == null || fileInfo.getFile().getSecureJar() == null) {
                 return null;
             }
-            return fileInfo.getFile().getSecureJar().getRootPath();
+            return resolveSecureJarRoot(fileInfo.getFile().getSecureJar());
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    static Path resolveSecureJarRoot(SecureJar jar) {
+        if (jar == null) {
+            return null;
+        }
+        return resolveModRootPath(jar.getPrimaryPath(), jar.getRootPath());
+    }
+
+    static Path resolveModRootPath(Path primary, Path secureRoot) {
+        if (primary == null || secureRoot == null) {
+            return null;
+        }
+        // shortcut: securejarhandler-3.0.8 keeps UnionFileSystem.getBasePaths() package-private in a non-opened module, so secondary paths of a mixed (jar, dir) SecureJar cannot be enumerated; upgrade if SecureJar exposes all base paths.
+        if (primary.getFileSystem() == FileSystems.getDefault()) {
+            if (Files.isSymbolicLink(primary)) {
+                return null;
+            }
+            if (Files.isDirectory(primary, LinkOption.NOFOLLOW_LINKS)) {
+                return primary;
+            }
+            if (Files.isRegularFile(primary, LinkOption.NOFOLLOW_LINKS)) {
+                return secureRoot;
+            }
+            return null;
+        }
+        if (!Files.isRegularFile(primary, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        Path cursor = primary;
+        for (int depth = 0; depth < 8 && cursor.getFileSystem() instanceof UnionFileSystem ufs; depth++) {
+            cursor = ufs.getPrimaryPath();
+            if (cursor == null || Files.isSymbolicLink(cursor)
+                    || !Files.isRegularFile(cursor, LinkOption.NOFOLLOW_LINKS)) {
+                return null;
+            }
+        }
+        return cursor.getFileSystem() instanceof UnionFileSystem ? null : secureRoot;
     }
 
     // -------------------------------------------------------------------------
@@ -175,10 +219,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         } catch (Throwable ignored) {
             return Optional.empty();
         }
-        return Optional.of(inspectItemInstance(loc, item, isDedicatedServerDist()));
+        return Optional.of(inspectItemInstance(loc, item));
     }
 
-    ItemMechanics inspectItemInstance(ResourceLocation loc, Item item, boolean dedicatedServer) {
+    ItemMechanics inspectItemInstance(ResourceLocation loc, Item item) {
         String canonicalId = loc.toString().toLowerCase(Locale.ROOT);
         String namespace = loc.getNamespace().toLowerCase(Locale.ROOT);
         List<String> notes = new ArrayList<>();
@@ -358,7 +402,7 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
         List<String> attributeModifiers = extractAttributeModifiers(item, stack);
         List<String> potionEffects = extractPotionEffects(stack);
-        List<String> tooltips = extractTooltips(item, stack, namespace, displayName, dedicatedServer);
+        List<String> tooltips = extractTooltips(item, stack, namespace, displayName);
         List<String> tags = extractItemTags(item, loc);
 
         return new ItemMechanics(
@@ -457,16 +501,25 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
         if (tier != null) {
             try {
-                collectIngredientRepairs(item, stack, tier.getRepairIngredient(), overrides, found);
-            } catch (Throwable ignored) {}
+                if (collectIngredientRepairs(item, stack, tier.getRepairIngredient(), overrides, found)) {
+                    partial = true;
+                }
+            } catch (Throwable ignored) {
+                partial = true;
+            }
         }
         if (item instanceof ArmorItem armor) {
             try {
                 Holder<ArmorMaterial> mat = armor.getMaterial();
                 if (mat != null && mat.value() != null && mat.value().repairIngredient() != null) {
-                    collectIngredientRepairs(item, stack, mat.value().repairIngredient().get(), overrides, found);
+                    if (collectIngredientRepairs(
+                            item, stack, mat.value().repairIngredient().get(), overrides, found)) {
+                        partial = true;
+                    }
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+                partial = true;
+            }
         }
 
         if (overrides) {
@@ -483,6 +536,8 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
                         sameNs.add(key);
                     } else if ("minecraft".equals(ns)) {
                         vanilla.add(key);
+                    } else {
+                        partial = true;
                     }
                 }
             } catch (Throwable ignored) {
@@ -521,32 +576,111 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         return new RepairProbe(List.copyOf(found), partial);
     }
 
-    private static void collectIngredientRepairs(
+    static boolean collectIngredientRepairs(
             Item item, ItemStack stack, Ingredient ingredient, boolean verifyWithOverride, Set<String> out) {
         if (ingredient == null) {
-            return;
+            return false;
         }
-        ItemStack[] stacks = ingredient.getItems();
-        if (stacks == null) {
-            return;
-        }
-        for (ItemStack cand : stacks) {
-            if (out.size() >= MAX_REPAIR_ITEMS) {
-                break;
+        if (ingredient.isCustom()) {
+            ICustomIngredient custom = ingredient.getCustomIngredient();
+            if (custom == null) {
+                return false;
             }
-            if (cand == null || cand.isEmpty()) {
-                continue;
-            }
-            if (verifyWithOverride && !safeIsValidRepairItem(item, stack, cand)) {
-                continue;
-            }
-            try {
-                ResourceLocation key = BuiltInRegistries.ITEM.getKey(cand.getItem());
-                if (key != null && cand.getItem() != Items.AIR) {
-                    out.add(key.toString().toLowerCase(Locale.ROOT));
+            try (Stream<ItemStack> stream = custom.getItems()) {
+                if (stream == null) {
+                    return false;
                 }
-            } catch (Throwable ignored) {}
+                Iterator<ItemStack> it = stream.iterator();
+                int seen = 0;
+                while (it.hasNext()) {
+                    if (++seen > MAX_REPAIR_SCAN_CANDIDATES) {
+                        return true;
+                    }
+                    ItemStack raw = it.next();
+                    if (raw != null && !raw.isEmpty()
+                            && addRepairCandidate(item, stack, raw.copy(), verifyWithOverride, out)) {
+                        return true;
+                    }
+                }
+                return false;
+            } catch (Throwable ignored) {
+                return true;
+            }
         }
+        // Read values directly instead of ingredient.getItems() to avoid racing on non-volatile Ingredient.itemStacks.
+        Ingredient.Value[] values = ingredient.getValues();
+        if (values == null) {
+            return false;
+        }
+        for (Ingredient.Value val : values) {
+            if (val instanceof Ingredient.ItemValue iv) {
+                ItemStack raw = iv.item();
+                if (raw != null && !raw.isEmpty()
+                        && addRepairCandidate(item, stack, raw.copy(), verifyWithOverride, out)) {
+                    return true;
+                }
+            } else if (val instanceof Ingredient.TagValue tv) {
+                TagKey<Item> tag = tv.tag();
+                if (tag == null) {
+                    continue;
+                }
+                for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(tag)) {
+                    if (holder == null || !holder.isBound()) {
+                        continue;
+                    }
+                    Item tagItem = holder.value();
+                    if (tagItem != null && tagItem != Items.AIR
+                            && addRepairCandidate(item, stack, new ItemStack(tagItem), verifyWithOverride, out)) {
+                        return true;
+                    }
+                }
+            } else if (val != null) {
+                try {
+                    for (ItemStack raw : val.getItems()) {
+                        if (raw != null && !raw.isEmpty()
+                                && addRepairCandidate(item, stack, raw.copy(), verifyWithOverride, out)) {
+                            return true;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean addRepairCandidate(
+            Item item, ItemStack stack, ItemStack candidateCopy, boolean verifyWithOverride, Set<String> out) {
+        if (candidateCopy == null || candidateCopy.isEmpty()
+                || BoundedRecipeCodecExtractor.isNeoForgeEmptyTagPlaceholder(candidateCopy)) {
+            return false;
+        }
+        Item candItem = candidateCopy.getItem();
+        if (candItem == null || candItem == Items.AIR) {
+            return false;
+        }
+        String id;
+        try {
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(candItem);
+            if (key == null) {
+                return false;
+            }
+            id = key.toString().toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {
+            return false;
+        }
+        if (out.contains(id)) {
+            return false;
+        }
+        if (out.size() >= MAX_REPAIR_ITEMS) {
+            return true;
+        }
+        if (verifyWithOverride && !safeIsValidRepairItem(item, stack, candidateCopy)) {
+            return false;
+        }
+        out.add(id);
+        return false;
     }
 
     private static boolean safeIsValidRepairItem(Item item, ItemStack stack, ItemStack candidate) {
@@ -625,9 +759,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
     }
 
     private static List<String> extractTooltips(
-            Item item, ItemStack stack, String namespace, String displayName, boolean dedicatedServer) {
+            Item item, ItemStack stack, String namespace, String displayName) {
         Set<String> lines = new LinkedHashSet<>();
-        if (GenericObjectPerceptionCapture.shouldInvokeAppendHoverText(namespace, dedicatedServer)) {
+        // Never invoke modded appendHoverText off the render thread; mods may touch client state or GLFW.
+        if ("minecraft".equals(namespace)) {
             try {
                 List<Component> hover = new ArrayList<>();
                 item.appendHoverText(stack, Item.TooltipContext.EMPTY, hover, TooltipFlag.NORMAL);
@@ -658,8 +793,7 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
             return;
         }
         String stripped = stripControlAndBidi(comp.getString(), false);
-        String redacted = SecretRedactor.redact(stripped);
-        String sanitized = ExternalDocumentSanitizer.sanitizeUntrustedText(redacted).text();
+        String sanitized = ExternalDocumentSanitizer.sanitizeUntrustedText(stripped).text();
         String clean = SnapshotCapture.sanitizeUntrustedInline(SecretRedactor.redact(sanitized), 220);
         if (!clean.isEmpty() && !clean.equals(displayName) && !out.contains(clean)) {
             out.add(prefix + clean);
@@ -696,6 +830,11 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
     @Override
     public Page<ModDataEntry> searchModData(String modId, String query, int offset, int limit) {
+        return searchModData(modId, query, offset, limit, MAX_DATA_WALK_ENTRIES, MAX_ADVANCEMENT_SCAN_BYTES);
+    }
+
+    Page<ModDataEntry> searchModData(
+            String modId, String query, int offset, int limit, int maxWalkEntries, long maxAdvancementBytes) {
         if (!isValidPublicModId(modId)) {
             return Page.empty(offset, limit);
         }
@@ -715,8 +854,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         }
         boolean defaultFs = dataDir.getFileSystem() == FileSystems.getDefault();
         List<String> tokens = splitQueryTokens(query);
-        List<ModDataEntry> matched = new ArrayList<>();
+        record DataCandidate(Path file, String relPath, long sizeBytes, boolean advancement) {}
+        List<DataCandidate> candidates = new ArrayList<>();
         int[] visited = {0};
+        boolean[] scanTruncated = {false};
 
         try {
             Files.walkFileTree(dataDir, Set.of(), MAX_DATA_WALK_DEPTH, new SimpleFileVisitor<>() {
@@ -724,6 +865,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                     if (dir.equals(dataDir)) {
                         return FileVisitResult.CONTINUE;
+                    }
+                    if (++visited[0] > maxWalkEntries) {
+                        scanTruncated[0] = true;
+                        return FileVisitResult.TERMINATE;
                     }
                     if (attrs.isSymbolicLink() || Files.isSymbolicLink(dir)) {
                         return FileVisitResult.SKIP_SUBTREE;
@@ -737,7 +882,8 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                    if (++visited[0] > MAX_WALK_FILES) {
+                    if (++visited[0] > maxWalkEntries) {
+                        scanTruncated[0] = true;
                         return FileVisitResult.TERMINATE;
                     }
                     if (attrs.isSymbolicLink() || !attrs.isRegularFile() || Files.isSymbolicLink(file)) {
@@ -765,10 +911,7 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
                             return FileVisitResult.CONTINUE;
                         }
                     }
-                    if (isAdvancementSubPath(sub) && !isVisibleAdvancementFile(norm, attrs.size())) {
-                        return FileVisitResult.CONTINUE;
-                    }
-                    matched.add(new ModDataEntry(modId, relPath, attrs.size()));
+                    candidates.add(new DataCandidate(norm, relPath, attrs.size(), isAdvancementSubPath(sub)));
                     return FileVisitResult.CONTINUE;
                 }
 
@@ -781,8 +924,46 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
             return Page.empty(offset, limit);
         }
 
-        matched.sort(Comparator.comparing(ModDataEntry::path));
-        return Page.slice(matched, offset, limit);
+        candidates.sort(Comparator.comparing(DataCandidate::relPath));
+        List<ModDataEntry> matched = new ArrayList<>(candidates.size());
+        long advancementBytesRead = 0L;
+        boolean advancementBudgetExhausted = false;
+        for (DataCandidate cand : candidates) {
+            if (cand.advancement()) {
+                if (cand.sizeBytes() > MAX_DATA_FILE_BYTES) {
+                    continue;
+                }
+                long remaining = maxAdvancementBytes - advancementBytesRead;
+                if (advancementBudgetExhausted || remaining <= 0 || cand.sizeBytes() > remaining) {
+                    advancementBudgetExhausted = true;
+                    scanTruncated[0] = true;
+                    continue;
+                }
+                int readCap = (int) Math.min(MAX_DATA_FILE_BYTES, remaining);
+                byte[] bytes;
+                try {
+                    bytes = ModpackCatalogCapture.readBoundedBytes(cand.file(), readCap);
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (bytes == null) {
+                    if (readCap < MAX_DATA_FILE_BYTES) {
+                        advancementBudgetExhausted = true;
+                        scanTruncated[0] = true;
+                    } else {
+                        advancementBytesRead += MAX_DATA_FILE_BYTES;
+                    }
+                    continue;
+                }
+                advancementBytesRead += bytes.length;
+                if (checkAdvancementVisibility(new String(bytes, StandardCharsets.UTF_8))
+                        != AdvancementVisibility.VISIBLE) {
+                    continue;
+                }
+            }
+            matched.add(new ModDataEntry(modId, cand.relPath(), cand.sizeBytes()));
+        }
+        return Page.slice(matched, offset, limit, scanTruncated[0]);
     }
 
     @Override
@@ -877,6 +1058,9 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
                 return ModDataRead.missing(modId, canonicalPath, "FORBIDDEN", "malformed_advancement");
             }
         }
+        if (isLootTableSubPath(subPath) && isExcludedLootTableJson(raw)) {
+            return ModDataRead.missing(modId, canonicalPath, "REJECTED", "excluded_loot_table_type");
+        }
 
         SanitizedBlock sanitized = sanitizeUntrustedBlock(raw);
         String text = sanitized.text();
@@ -964,7 +1148,7 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         if (targetClass.isEmpty()) {
             String regClass = resolveItemOrBlockClass(loc);
             if (regClass != null) {
-                if (regClass.startsWith("net.minecraft.") || regClass.startsWith("net.neoforged.")) {
+                if (isVanillaOrLoaderClass(regClass)) {
                     return new ModBehaviorSummary(
                             true,
                             modId,
@@ -1068,9 +1252,10 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
         SanitizedBlock sanitized = sanitizeUntrustedBlock(summary.text());
         String content = sanitized.text();
-        boolean truncated = content.length() > MAX_BEHAVIOR_CHARS;
-        if (truncated) {
+        boolean truncated = summary.truncated();
+        if (content.length() > MAX_BEHAVIOR_CHARS) {
             content = truncateSurrogateSafe(content, MAX_BEHAVIOR_CHARS);
+            truncated = true;
         }
         boolean stripped = summary.injectionStripped() || sanitized.injectionStripped();
         String reason = summary.noMatchingMethod()
@@ -1171,24 +1356,35 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         return -1;
     }
 
-    private static String resolveItemOrBlockClass(ResourceLocation loc) {
+    private static boolean isVanillaOrLoaderClass(String className) {
+        return className.startsWith("net.minecraft.") || className.startsWith("net.neoforged.");
+    }
+
+    static String resolveItemOrBlockClass(ResourceLocation loc) {
+        String itemClass = null;
         try {
             if (BuiltInRegistries.ITEM.containsKey(loc)) {
                 Item item = BuiltInRegistries.ITEM.get(loc);
                 if (item != null) {
-                    return item.getClass().getName();
+                    itemClass = item.getClass().getName();
+                    if (!isVanillaOrLoaderClass(itemClass)) {
+                        return itemClass;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
         try {
             if (BuiltInRegistries.BLOCK.containsKey(loc)) {
                 Block block = BuiltInRegistries.BLOCK.get(loc);
-                if (block != null) {
-                    return block.getClass().getName();
+                if (block != null && block != Blocks.AIR) {
+                    String blockClass = block.getClass().getName();
+                    if (itemClass == null || !isVanillaOrLoaderClass(blockClass)) {
+                        return blockClass;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
-        return null;
+        return itemClass;
     }
 
     private static boolean isRegisteredEntity(ResourceLocation loc) {
@@ -1203,9 +1399,9 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
     // Shared Validation, Path Containment, and Sanitization Helpers
     // -------------------------------------------------------------------------
 
-    private enum ResolveStatus { OK, SYMLINK, ESCAPED }
+    enum ResolveStatus { OK, SYMLINK, ESCAPED }
 
-    private record ResolvedPath(ResolveStatus status, Path path) {}
+    record ResolvedPath(ResolveStatus status, Path path) {}
 
     private enum AdvancementVisibility { VISIBLE, HIDDEN, MALFORMED }
 
@@ -1220,19 +1416,23 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         }
     }
 
-    private static ResolvedPath resolveContained(Path normBase, List<String> segments) {
-        Path cur = normBase;
-        for (String seg : segments) {
-            cur = cur.resolve(seg);
-            if (Files.isSymbolicLink(cur)) {
-                return new ResolvedPath(ResolveStatus.SYMLINK, null);
+    static ResolvedPath resolveContained(Path normBase, List<String> segments) {
+        try {
+            Path cur = normBase;
+            for (String seg : segments) {
+                cur = cur.resolve(seg);
+                if (Files.isSymbolicLink(cur)) {
+                    return new ResolvedPath(ResolveStatus.SYMLINK, null);
+                }
             }
-        }
-        Path normalized = cur.toAbsolutePath().normalize();
-        if (!normalized.startsWith(normBase)) {
+            Path normalized = cur.toAbsolutePath().normalize();
+            if (!normalized.startsWith(normBase)) {
+                return new ResolvedPath(ResolveStatus.ESCAPED, null);
+            }
+            return new ResolvedPath(ResolveStatus.OK, normalized);
+        } catch (InvalidPathException ex) {
             return new ResolvedPath(ResolveStatus.ESCAPED, null);
         }
-        return new ResolvedPath(ResolveStatus.OK, normalized);
     }
 
     private static boolean isRealPathInside(Path base, Path target) {
@@ -1299,21 +1499,21 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
 
     private static boolean isExcludedDataSubPath(String subPath, boolean isDirectory) {
         String lower = subPath.toLowerCase(Locale.ROOT);
-        for (String prefix : EXCLUDED_DATA_PREFIXES) {
-            if (lower.startsWith(prefix)) {
-                return true;
-            }
-        }
+        boolean inLootTable = lower.startsWith("loot_table/") || lower.startsWith("loot_tables/");
         String[] parts = lower.split("/");
         for (int i = 0; i < parts.length; i++) {
             String seg = parts[i];
             if (seg.isEmpty()) {
                 continue;
             }
+            boolean isFolder = isDirectory || i < parts.length - 1;
+            if (inLootTable && i > 0 && isFolder && EXCLUDED_LOOT_TABLE_SEGMENTS.contains(seg)) {
+                return true;
+            }
             if (EXCLUDED_DATA_SEGMENTS.contains(seg)) {
                 return true;
             }
-            if (!isDirectory && i == parts.length - 1 && seg.endsWith(".json")) {
+            if (!isFolder && seg.endsWith(".json")) {
                 String stem = seg.substring(0, seg.length() - 5);
                 if (EXCLUDED_DATA_SEGMENTS.contains(stem)) {
                     return true;
@@ -1323,25 +1523,37 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
         return false;
     }
 
+    private static boolean isLootTableSubPath(String subPath) {
+        String lower = subPath.toLowerCase(Locale.ROOT);
+        return lower.startsWith("loot_table/") || lower.startsWith("loot_tables/");
+    }
+
+    private static boolean isExcludedLootTableJson(String raw) {
+        try {
+            JsonElement elem = JsonParser.parseString(raw);
+            if (!elem.isJsonObject()) {
+                return true;
+            }
+            JsonElement typeElem = elem.getAsJsonObject().get("type");
+            if (typeElem == null) {
+                return false;
+            }
+            if (!typeElem.isJsonPrimitive() || !typeElem.getAsJsonPrimitive().isString()) {
+                return true;
+            }
+            String type = typeElem.getAsString().strip().toLowerCase(Locale.ROOT);
+            if (!type.isEmpty() && type.indexOf(':') < 0) {
+                type = "minecraft:" + type;
+            }
+            return EXCLUDED_LOOT_TABLE_TYPES.contains(type);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
     private static boolean isAdvancementSubPath(String subPath) {
         String lower = subPath.toLowerCase(Locale.ROOT);
         return lower.startsWith("advancement/") || lower.startsWith("advancements/");
-    }
-
-    private static boolean isVisibleAdvancementFile(Path file, long sizeBytes) {
-        if (sizeBytes > MAX_DATA_FILE_BYTES) {
-            return false;
-        }
-        try {
-            byte[] bytes = ModpackCatalogCapture.readBoundedBytes(file, MAX_DATA_FILE_BYTES);
-            if (bytes == null) {
-                return false;
-            }
-            return checkAdvancementVisibility(new String(bytes, StandardCharsets.UTF_8))
-                    == AdvancementVisibility.VISIBLE;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     private static AdvancementVisibility checkAdvancementVisibility(String raw) {
@@ -1511,13 +1723,5 @@ public final class NeoForgeModInspectionService implements ModpackInspectionPort
             return Long.toString((long) value);
         }
         return String.format(Locale.ROOT, "%.2f", value).replaceAll("0+$", "").replaceAll("\\.$", "");
-    }
-
-    private static boolean isDedicatedServerDist() {
-        try {
-            return FMLEnvironment.dist != null && FMLEnvironment.dist.isDedicatedServer();
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 }

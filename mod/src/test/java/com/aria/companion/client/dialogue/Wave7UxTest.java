@@ -437,15 +437,32 @@ class Wave7UxTest {
         assertEquals("系统: 条目-16", lines[0]);
         assertEquals("系统: 条目-95", lines[lines.length - 1]);
 
-        // Bounded by MAX_TRANSCRIPT_COPY_CHARS.
+        // Bounded by MAX_TRANSCRIPT_COPY_CHARS, keeping the newest complete entries and exact count.
         DialogueViewState huge = new DialogueViewState();
         huge.onSessionChanged(SESSION_ONE);
         for (int i = 0; i < 10; i++) {
-            huge.onReplyReceived(makeReply(SESSION_ONE, "h-" + i, "ok", "Aria", "x".repeat(10_000), null, "java_live"));
+            huge.onReplyReceived(makeReply(
+                    SESSION_ONE, "h-" + i, "ok", "Aria", "msg-" + i + ":" + "x".repeat(10_000), null, "java_live"));
         }
-        String hugeCopy = huge.formatTranscriptForCopy();
-        assertEquals(DialogueViewState.MAX_TRANSCRIPT_COPY_CHARS, hugeCopy.length());
-        assertTrue(hugeCopy.endsWith("…"));
+        DialogueViewState.TranscriptCopy hugeCopy = huge.formatTranscriptCopy();
+        assertTrue(hugeCopy.text().length() <= DialogueViewState.MAX_TRANSCRIPT_COPY_CHARS);
+        assertEquals(hugeCopy.text(), huge.formatTranscriptForCopy());
+        assertEquals(6, hugeCopy.entryCount());
+        assertFalse(hugeCopy.text().contains("msg-3:"));
+        assertTrue(hugeCopy.text().startsWith("Aria: msg-4:"));
+        assertTrue(hugeCopy.text().contains("Aria: msg-9:"));
+
+        // Single oversized entry keeps its tail without splitting a UTF-16 surrogate pair.
+        DialogueViewState singleHuge = new DialogueViewState();
+        singleHuge.onSessionChanged(SESSION_ONE);
+        String tail = "y".repeat(DialogueViewState.MAX_TRANSCRIPT_COPY_CHARS - 2);
+        singleHuge.onReplyReceived(makeReply(
+                SESSION_ONE, "s-1", "ok", "Aria", "prefix\uD83D\uDD25" + tail, null, "java_live"));
+        DialogueViewState.TranscriptCopy singleCopy = singleHuge.formatTranscriptCopy();
+        assertEquals(1, singleCopy.entryCount());
+        assertEquals("…" + tail, singleCopy.text());
+        assertEquals(DialogueViewState.MAX_TRANSCRIPT_COPY_CHARS - 1, singleCopy.text().length());
+        assertFalse(Character.isLowSurrogate(singleCopy.text().charAt(1)));
     }
 
     @Test
@@ -459,7 +476,12 @@ class Wave7UxTest {
                 () -> presentSnapshot("aria", "Aria"), s -> {}, null);
         initScreen(screen, font, 640, 360);
 
-        int ctrlShift = GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT;
+        int primaryMod = Minecraft.ON_OSX ? GLFW.GLFW_MOD_SUPER : GLFW.GLFW_MOD_CONTROL;
+        int ctrlShift = primaryMod | GLFW.GLFW_MOD_SHIFT;
+        assertTrue(AriaDialogueScreen.isControlHeld(GLFW.GLFW_MOD_SUPER, true));
+        assertFalse(AriaDialogueScreen.isControlHeld(GLFW.GLFW_MOD_CONTROL, true));
+        assertTrue(AriaDialogueScreen.isControlHeld(GLFW.GLFW_MOD_CONTROL, false));
+        assertFalse(AriaDialogueScreen.isControlHeld(GLFW.GLFW_MOD_SUPER, false));
 
         // No-op cleanly when this.minecraft == null (even with entries present).
         state.onReplyReceived(makeReply(SESSION_ONE, "r-1", "ok", "Aria", "你好 sk-copy-123456", null, "java_live"));
@@ -484,13 +506,32 @@ class Wave7UxTest {
         assertNull(clipboard.get());
         assertEquals("", state.getStatusNotice());
 
-        // Non-empty transcript copies redacted text and shows notice without adding a history entry.
+        // Non-empty transcript copies redacted text and reports exact count (excluding formatting-only entries).
         state.onReplyReceived(makeReply(SESSION_TWO, "r-2", "ok", "Aria", "第一条 sk-copy-654321", null, "java_live"));
+        var entriesField = DialogueViewState.class.getDeclaredField("entries");
+        entriesField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.Deque<DialogueViewState.DialogueEntry> rawEntries =
+                (java.util.Deque<DialogueViewState.DialogueEntry>) entriesField.get(state);
+        rawEntries.addLast(new DialogueViewState.DialogueEntry(
+                "fmt-only", DialogueViewState.EntryRole.PLAYER, "你", "§a", 1_000L, "r-fmt", "", null));
         state.onReplyReceived(makeReply(SESSION_TWO, "r-3", "ok", "Aria", "第二条", null, "java_live"));
+        assertEquals(3, state.getHistoryCount());
         assertTrue(screen.keyPressed(InputConstants.KEY_C, 0, ctrlShift));
         assertEquals("Aria: 第一条 [REDACTED]\nAria: 第二条", clipboard.get());
         assertEquals("已复制当前对话记录（2 条）", screen.getStatusBannerText());
-        assertEquals(2, state.getHistoryCount());
+        assertEquals(3, state.getHistoryCount());
+
+        // When capped at MAX_TRANSCRIPT_COPY_CHARS, the banner reports only the included newest entries.
+        for (int i = 0; i < 10; i++) {
+            state.onReplyReceived(makeReply(
+                    SESSION_TWO, "big-" + i, "ok", "Aria", "big-" + i + ":" + "z".repeat(10_000), null, "java_live"));
+        }
+        assertEquals(13, state.getHistoryCount());
+        assertTrue(screen.keyPressed(InputConstants.KEY_C, 0, ctrlShift));
+        assertEquals("已复制当前对话记录（6 条）", screen.getStatusBannerText());
+        assertTrue(clipboard.get().startsWith("Aria: big-4:"));
+        assertTrue(clipboard.get().contains("Aria: big-9:"));
 
         // Normal Ctrl+C and Ctrl+Alt+Shift+C bypass transcript copy and reach EditBox.
         AtomicInteger editBoxCopyHits = new AtomicInteger();
@@ -508,7 +549,7 @@ class Wave7UxTest {
         screen.setFocused(hooked);
         clipboard.set(null);
 
-        assertTrue(screen.keyPressed(InputConstants.KEY_C, 0, GLFW.GLFW_MOD_CONTROL));
+        assertTrue(screen.keyPressed(InputConstants.KEY_C, 0, primaryMod));
         assertTrue(screen.keyPressed(InputConstants.KEY_C, 0, ctrlShift | GLFW.GLFW_MOD_ALT));
         assertEquals(2, editBoxCopyHits.get());
         assertNull(clipboard.get());

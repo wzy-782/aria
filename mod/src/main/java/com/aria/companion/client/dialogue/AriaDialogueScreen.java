@@ -1285,16 +1285,15 @@ public final class AriaDialogueScreen extends Screen {
         if (this.minecraft == null || this.minecraft.keyboardHandler == null) {
             return false;
         }
-        String transcript = viewState.formatTranscriptForCopy();
-        if (transcript.isEmpty()) {
+        DialogueViewState.TranscriptCopy copy = viewState.formatTranscriptCopy();
+        if (copy.text().isEmpty() || copy.entryCount() <= 0) {
             return false;
         }
-        int count = Math.min(viewState.getHistoryCount(), DialogueViewState.DEFAULT_MAX_HISTORY);
-        this.minecraft.keyboardHandler.setClipboard(transcript);
+        this.minecraft.keyboardHandler.setClipboard(copy.text());
         String notice = Component.translatableWithFallback(
                         "screen.aria.dialogue.transcript_copied",
                         "已复制当前对话记录（%s 条）",
-                        Integer.toString(count))
+                        Integer.toString(copy.entryCount()))
                 .getString();
         viewState.setStatusNotice(notice);
         return true;
@@ -1711,7 +1710,12 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     private static boolean isControlHeld(int modifiers) {
-        if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+        return isControlHeld(modifiers, Minecraft.ON_OSX);
+    }
+
+    static boolean isControlHeld(int modifiers, boolean onOsx) {
+        int primaryMod = onOsx ? GLFW.GLFW_MOD_SUPER : GLFW.GLFW_MOD_CONTROL;
+        if ((modifiers & primaryMod) != 0) {
             return true;
         }
         Minecraft mc = Minecraft.getInstance();

@@ -263,16 +263,23 @@ public final class DialogueViewState implements DialogueUiCallback {
         return entries.size();
     }
 
+    public record TranscriptCopy(String text, int entryCount) {}
+
     /**
      * Formats up to the last {@link #DEFAULT_MAX_HISTORY} entries of the active session transcript
-     * as redacted, bounded plain text suitable for copying to the clipboard.
+     * as redacted, bounded plain text suitable for copying to the clipboard, keeping the newest
+     * entries within {@link #MAX_TRANSCRIPT_COPY_CHARS}.
      */
     public String formatTranscriptForCopy() {
+        return formatTranscriptCopy().text();
+    }
+
+    public TranscriptCopy formatTranscriptCopy() {
         if (this.entries.isEmpty()) {
-            return "";
+            return new TranscriptCopy("", 0);
         }
         int skip = Math.max(0, this.entries.size() - DEFAULT_MAX_HISTORY);
-        StringBuilder out = new StringBuilder();
+        List<String> formatted = new ArrayList<>(Math.min(this.entries.size(), DEFAULT_MAX_HISTORY));
         int idx = 0;
         for (DialogueEntry entry : this.entries) {
             if (idx++ < skip) {
@@ -282,17 +289,54 @@ public final class DialogueViewState implements DialogueUiCallback {
             if (text.isEmpty()) {
                 continue;
             }
-            if (!out.isEmpty()) {
-                out.append('\n');
-            }
             String speaker = redactSingleLine(entry.speaker());
-            if (!speaker.isEmpty() && entry.role() != EntryRole.ACTION_RECEIPT) {
-                out.append(speaker).append(": ");
+            String raw = (!speaker.isEmpty() && entry.role() != EntryRole.ACTION_RECEIPT)
+                    ? speaker + ": " + text
+                    : text;
+            String redacted = SecretRedactor.redact(raw);
+            if (!redacted.isEmpty()) {
+                formatted.add(redacted);
             }
-            out.append(text);
         }
-        return OverheadBubbleState.truncateWithEllipsis(
-                SecretRedactor.redact(out.toString()), MAX_TRANSCRIPT_COPY_CHARS);
+        if (formatted.isEmpty()) {
+            return new TranscriptCopy("", 0);
+        }
+        int firstIncluded = formatted.size();
+        int used = 0;
+        for (int i = formatted.size() - 1; i >= 0; i--) {
+            int lineLen = formatted.get(i).length();
+            int needed = firstIncluded == formatted.size() ? lineLen : lineLen + 1;
+            if (used + needed > MAX_TRANSCRIPT_COPY_CHARS) {
+                break;
+            }
+            used += needed;
+            firstIncluded = i;
+        }
+        if (firstIncluded == formatted.size()) {
+            return new TranscriptCopy(
+                    truncateTailWithEllipsis(formatted.get(formatted.size() - 1), MAX_TRANSCRIPT_COPY_CHARS), 1);
+        }
+        List<String> kept = formatted.subList(firstIncluded, formatted.size());
+        String joined = SecretRedactor.redact(String.join("\n", kept));
+        if (joined.length() > MAX_TRANSCRIPT_COPY_CHARS) {
+            joined = truncateTailWithEllipsis(joined, MAX_TRANSCRIPT_COPY_CHARS);
+        }
+        return new TranscriptCopy(joined, kept.size());
+    }
+
+    private static String truncateTailWithEllipsis(String text, int maxChars) {
+        if (text.length() <= maxChars) {
+            return text;
+        }
+        if (maxChars <= 1) {
+            return maxChars == 1 ? "…" : "";
+        }
+        int start = text.length() - (maxChars - 1);
+        if (start > 0 && Character.isLowSurrogate(text.charAt(start))
+                && Character.isHighSurrogate(text.charAt(start - 1))) {
+            start++;
+        }
+        return "…" + text.substring(start);
     }
 
     public String getDraftInput() {

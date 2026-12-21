@@ -1751,8 +1751,13 @@ public final class GameEventCapture {
             out.accept(traceExportFailedComponent());
             return 0;
         }
+        TurnTracePort port = resolveTurnTracePort();
+        if (port == TurnTracePort.NONE) {
+            out.accept(traceUnavailableComponent());
+            return 0;
+        }
         try {
-            TurnTracePort.ExportResult result = resolveTurnTracePort().export(resolveMemoryExportDir(), session);
+            TurnTracePort.ExportResult result = port.export(resolveMemoryExportDir(), session);
             if (result == null || result.filePath() == null || result.filePath().getFileName() == null) {
                 throw new IOException("missing_export_filename");
             }

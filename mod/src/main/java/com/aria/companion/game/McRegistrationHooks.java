@@ -55,7 +55,9 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLPaths;
@@ -603,14 +605,44 @@ public final class McRegistrationHooks {
      */
     static final class AsyncIndexingKnowledgePort implements ModpackKnowledgePort {
         private final LocalModpackKnowledgeService delegate;
+        private final Supplier<Path> gameDirSupplier;
+        private final AtomicLong invalidationEpoch = new AtomicLong();
 
         AsyncIndexingKnowledgePort(LocalModpackKnowledgeService delegate) {
+            this(delegate, ModpackCatalogCapture::currentGameDirOrNull);
+        }
+
+        AsyncIndexingKnowledgePort(LocalModpackKnowledgeService delegate, Supplier<Path> gameDirSupplier) {
             this.delegate = delegate;
+            this.gameDirSupplier = gameDirSupplier;
         }
 
         @Override
         public void updateFromCapture(RuntimeKnowledgeCapture capture) {
-            delegate.updateFromCaptureAsync(capture);
+            if (capture == null
+                    || capture.modpackIdentity().isPresent()
+                    || (!capture.complete()
+                            && capture.registeredItems().isEmpty()
+                            && capture.loadedRecipes().isEmpty())) {
+                delegate.updateFromCaptureAsync(capture);
+                return;
+            }
+            Path gameDir = gameDirSupplier.get();
+            ModpackInspectionPort.ModpackIdentity cached = ModpackCatalogCapture.peekCachedModpackIdentity(gameDir);
+            if (cached != null) {
+                delegate.updateFromCaptureAsync(ModpackCatalogCapture.withModpackIdentity(capture, cached));
+                return;
+            }
+            // Advance requestedGeneration synchronously before offloading the one-time manifest read.
+            delegate.markReloadPending(capture.generation());
+            long epoch = invalidationEpoch.get();
+            CompletableFuture.runAsync(() -> {
+                ModpackInspectionPort.ModpackIdentity resolved =
+                        ModpackCatalogCapture.detectModpackIdentityCached(gameDir);
+                if (invalidationEpoch.get() == epoch) {
+                    delegate.updateFromCaptureAsync(ModpackCatalogCapture.withModpackIdentity(capture, resolved));
+                }
+            });
         }
 
         @Override
@@ -620,6 +652,7 @@ public final class McRegistrationHooks {
 
         @Override
         public void invalidate(String reason) {
+            invalidationEpoch.incrementAndGet();
             delegate.invalidate(reason);
         }
 
