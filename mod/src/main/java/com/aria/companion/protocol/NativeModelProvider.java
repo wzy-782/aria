@@ -16,6 +16,12 @@ public interface NativeModelProvider {
     CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
             NativeTurnRequest request, CancellationToken cancellationToken);
 
+    /** Optional per-call diagnostics; implementations must redact before invoking the sink. */
+    default CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateTracedReply(
+            NativeTurnRequest request, CancellationToken token, java.util.function.Consumer<String> sink) {
+        return generateReply(request, token);
+    }
+
     /**
      * Generates a lightweight, rate-limited ambient companion reaction for a generic real-world event.
      * Defaults to {@link AmbientReactionResult#STATUS_SKIPPED_OFFLINE} (or unconfigured) with zero network I/O.

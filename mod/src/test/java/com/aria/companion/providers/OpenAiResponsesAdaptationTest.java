@@ -871,6 +871,47 @@ class OpenAiResponsesAdaptationTest {
                 CloudReplyParser.parseCompletionResponse(onlyComm.chatCompletionJson(), "m", "k").dialogue);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void wireTraceRequiresOptInAndCapturesRetriesAndEvidence(boolean verbose) throws Exception {
+        String key = "PrivateMixedCase98765";
+        String previous = System.setProperty("aria.trace.wire", Boolean.toString(verbose));
+        JavaTurnRuntime rt;
+        try {
+            rt = newRuntime(CloudProviderPreset.OPENAI, "requested-model", key, stubExecutor());
+        } finally {
+            if (previous == null) System.clearProperty("aria.trace.wire");
+            else System.setProperty("aria.trace.wire", previous);
+        }
+        rt.onSessionChanged(SESSION);
+        var trace = rt.turnTracePort();
+        trace.setEnabled(true);
+        enqueue(chatQueue, 400, errorJson(EXACT_LUNA_MSG + " hidden-error-body", "tools", ""));
+        enqueue(responsesQueue, 200, responsesToolCall("rs_private", "never-export-this-blob", "call_x"));
+        enqueue(responsesQueue, 200, responsesText("done", "有暮色森林。", 100, 30, 10, 5));
+        var reply = rt.submitTurn(turnReq("wire-1", "有哪些维度？ " + key + " " + SESSION.playerUuid()))
+                .future().get(10, TimeUnit.SECONDS);
+        assertEquals("有暮色森林。", reply.dialogue);
+        assertEquals(3, hits.size());
+        assertTrue(hits.get(2).body().toString().contains("never-export-this-blob"));
+        managers.get(0).clearConfiguration();
+        String md = java.nio.file.Files.readString(trace.export(tempDir, SESSION).filePath());
+        for (String forbidden : List.of(key, SESSION.playerUuid(), "never-export-this-blob", "hidden-error-body", "rs_private")) {
+            assertFalse(md.contains(forbidden), forbidden);
+        }
+        assertTrue(md.contains("ok:list_dimensions"));
+        assertTrue(md.contains("latency_ms"));
+        assertTrue(md.contains("prompt=100"));
+        for (String expected : List.of("POST /chat/completions", "HTTP 400", "POST /responses", "requested-model",
+                "reported_model", "gpt-6-luna", "function_call_output", "instructions",
+                "Before prompt trimming", "Tool result list_dimensions", "call_x")) {
+            assertEquals(verbose, md.contains(expected), expected);
+        }
+        if (verbose) assertEquals(2, md.split("POST /responses", -1).length - 1);
+        trace.clear(SESSION);
+        assertEquals(0, trace.status(SESSION).recordedTurns());
+    }
+
     private OpenAiCompatibleCloudProvider newProvider(CloudProviderPreset preset, String model, String key) {
         CloudProviderConfig cfg = new CloudProviderConfig(preset, baseUrl, model, 10_000, 8_192);
         SessionCredentialStore creds = new SessionCredentialStore();

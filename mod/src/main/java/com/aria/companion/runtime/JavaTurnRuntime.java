@@ -1167,6 +1167,13 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 }
             }
             turn.traceBuilder = beginTurnTrace(turn, initialRequest);
+            var capture = turn.traceBuilder == null ? null : turn.traceBuilder.wireSink(0);
+            if (capture != null) {
+                var pinned = initialRequest.pinnedTarget();
+                capture.accept("Before prompt trimming: pinned=" + (pinned != null && pinned.isValid() ? pinned.registryId() : "none")
+                        + ", nearby=" + initialRequest.nearbyEntitiesInView().stream()
+                                .map(PerceivedObjectSnapshot::registryId).toList());
+            }
             if (turn.traceBuilder != null && ctx != null
                     && (!ctx.toolHistory().isEmpty() || !ctx.externalDocuments().isEmpty())) {
                 turn.traceBuilder.attachToolResults(0, List.of(), ctx.toolHistory(), ctx.externalDocuments());
@@ -1226,7 +1233,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         final boolean roundFinal = roundRequest.toolContext() != null && roundRequest.toolContext().finalRound();
         CompletableFuture<AriaProtocolModels.CompanionReplyResponse> providerFuture;
         try {
-            providerFuture = provider.generateReply(roundRequest, turn.cancellationToken);
+            var sink = turn.traceBuilder == null ? null : turn.traceBuilder.wireSink(roundNumber);
+            providerFuture = sink == null ? provider.generateReply(roundRequest, turn.cancellationToken)
+                    : provider.generateTracedReply(roundRequest, turn.cancellationToken, sink);
         } catch (Throwable ex) {
             long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - roundStartNanos));
             handleProviderRoundFailure(

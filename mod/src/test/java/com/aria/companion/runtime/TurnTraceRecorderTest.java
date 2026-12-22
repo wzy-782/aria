@@ -41,7 +41,7 @@ class TurnTraceRecorderTest {
                 "hello", TurnTraceRecorder.CapturedContextSummary.EMPTY));
         recorder.record(SESSION_A, new TurnTraceRecorder.TurnTrace(
                 "req-1", 1_000L, "aria", false, "hello", null,
-                List.of(), List.of(), "hi", "", "", 5L));
+                List.of(), List.of(), "hi", "", "", 5L, List.of()));
         assertEquals(0, recorder.status(SESSION_A).recordedTurns());
         assertEquals(0, tempDir.toFile().list().length);
     }

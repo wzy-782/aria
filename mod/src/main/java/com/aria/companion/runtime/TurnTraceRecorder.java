@@ -50,6 +50,8 @@ import java.util.regex.Pattern;
  */
 public final class TurnTraceRecorder implements TurnTracePort {
 
+    private final boolean wireEnabled = Boolean.getBoolean("aria.trace.wire");
+    private static final int WIRE_TURN_LIMIT = 1_048_576;
     public static final String PROPERTY_NAME = "aria.trace";
     public static final int MAX_TURNS_PER_SESSION = 20;
     public static final int MAX_SESSIONS = 4;
@@ -224,9 +226,11 @@ public final class TurnTraceRecorder implements TurnTracePort {
             String finalReply,
             String errorCode,
             String errorMessage,
-            long totalLatencyMs) {
+            long totalLatencyMs,
+            List<String> wire) {
 
         public TurnTrace {
+            wire = List.copyOf(wire);
             requestId = redactAndBound(requestId, 128, null);
             timestampMs = Math.max(0L, timestampMs);
             companionId = redactAndBound(companionId, 32, null);
@@ -266,6 +270,24 @@ public final class TurnTraceRecorder implements TurnTracePort {
         private final Set<String> guardNotes = new LinkedHashSet<>();
         private final AtomicBoolean finished = new AtomicBoolean(false);
         private boolean planningActive;
+        private final List<String> wire = new ArrayList<>();
+        private int wireChars;
+
+        java.util.function.Consumer<String> wireSink(int round) {
+            return wireEnabled && isEnabled() ? text -> appendWire(round, text) : null;
+        }
+
+        private synchronized void appendWire(int round, String text) {
+            if (!isEnabled() || finished.get() || wireChars >= WIRE_TURN_LIMIT) return;
+            String entry = "Round " + round + " · " + scrubExport(text, playerUuid, currentSecret());
+            if (entry.length() > WIRE_TURN_LIMIT - wireChars) {
+                wire.add("[wire limit reached; remaining entries omitted]");
+                wireChars = WIRE_TURN_LIMIT;
+                return;
+            }
+            wire.add(entry);
+            wireChars += entry.length();
+        }
 
         private TurnBuilder(
                 SessionContext session,
@@ -342,6 +364,16 @@ public final class TurnTraceRecorder implements TurnTracePort {
             Set<String> seenDocIds = new LinkedHashSet<>();
             List<PlanningToolRequest> safeReqs = requests == null ? List.of() : requests;
             List<PlanningToolResult> safeResults = results == null ? List.of() : results;
+            if (wireEnabled && isEnabled()) {
+                for (PlanningToolResult result : safeResults) {
+                    if (result == null) continue;
+                    appendWire(round, "Tool result " + result.toolName() + " " + result.callId() + "\n" + result.effectiveContent());
+                    for (var doc : result.addedExternalDocs()) appendWire(round, "Excerpt " + doc.docId() + "\n" + doc.excerpt());
+                }
+                for (var doc : extraDocs == null ? List.<ExternalDocumentEvidence>of() : extraDocs) {
+                    if (doc != null) appendWire(round, "Excerpt " + doc.docId() + "\n" + doc.excerpt());
+                }
+            }
             boolean[] consumed = new boolean[safeResults.size()];
             for (PlanningToolRequest req : safeReqs) {
                 if (req == null || callTraces.size() >= MAX_TOOL_CALLS_PER_ROUND) {
@@ -412,7 +444,7 @@ public final class TurnTraceRecorder implements TurnTracePort {
                         redactAndBound(finalReply, MAX_FINAL_REPLY_CHARS, playerUuid, secret),
                         redactAndBound(errorCode, 64, playerUuid, secret),
                         redactAndBound(errorMessage, MAX_ERROR_MESSAGE_CHARS, playerUuid, secret),
-                        totalLatencyMs);
+                        totalLatencyMs, wire);
             }
         }
     }
@@ -488,6 +520,13 @@ public final class TurnTraceRecorder implements TurnTracePort {
             ArrayDeque<TurnTrace> deque = sessions.computeIfAbsent(session, ignored -> new ArrayDeque<>());
             while (deque.size() >= MAX_TURNS_PER_SESSION) {
                 deque.removeFirst();
+            }
+            if (!trace.wire().isEmpty()) {
+                int chars = trace.wire().stream().mapToInt(String::length).sum();
+                for (TurnTrace prior : deque) chars += prior.wire().stream().mapToInt(String::length).sum();
+                while (chars > 4 * WIRE_TURN_LIMIT && !deque.isEmpty()) {
+                    chars -= deque.removeFirst().wire().stream().mapToInt(String::length).sum();
+                }
             }
             deque.addLast(trace);
         }
@@ -636,6 +675,10 @@ public final class TurnTraceRecorder implements TurnTracePort {
             sb.append("\n### Player Message\n");
             appendFenced(sb, scrubExport(t.playerMessage(), playerUuid, activeSecret));
 
+            if (!t.wire().isEmpty()) {
+                sb.append("\n### Model exchange (redacted; review before sharing)\n");
+                for (String entry : t.wire()) appendFenced(sb, entry);
+            }
             for (RoundTrace r : t.rounds()) {
                 sb.append("\n### Round ").append(r.round()).append('\n');
                 sb.append("- final_round: ").append(r.finalRound())
@@ -788,10 +831,13 @@ public final class TurnTraceRecorder implements TurnTracePort {
     }
 
     private static void appendFenced(StringBuilder sb, String text) {
-        String fence = text.contains("```") ? "````" : "```";
-        while (text.contains(fence)) {
-            fence = fence + "`";
+        int longest = 2;
+        int run = 0;
+        for (int i = 0; i < text.length(); i++) {
+            run = text.charAt(i) == '`' ? run + 1 : 0;
+            longest = Math.max(longest, run);
         }
+        String fence = "`".repeat(longest + 1);
         sb.append(fence).append("text\n").append(text);
         if (!text.endsWith("\n")) {
             sb.append('\n');

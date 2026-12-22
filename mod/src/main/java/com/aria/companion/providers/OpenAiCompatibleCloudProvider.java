@@ -61,6 +61,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -215,6 +216,12 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     @Override
     public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
             NativeTurnRequest request, CancellationToken cancellationToken) {
+        return generateTracedReply(request, cancellationToken, null);
+    }
+
+    @Override
+    public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateTracedReply(
+            NativeTurnRequest request, CancellationToken cancellationToken, Consumer<String> trace) {
         Objects.requireNonNull(request, "request");
         CancellationToken token = cancellationToken == null ? CancellationToken.NONE : cancellationToken;
         if (token.isCancelled()) {
@@ -315,6 +322,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 requestBytes,
                 MAX_REQUEST_BYTES,
                 payloadBuilder,
+                trace,
                 token,
                 (bodyText, retryCount, usedOptions) -> {
                     boolean allowNativeToolCalls = toolsActive && !finalRound && usedOptions.useNativeTools();
@@ -324,6 +332,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                         translated = OpenAiResponsesCodec.toChatCompletionJson(bodyText, apiKey);
                         effectiveBody = translated.chatCompletionJson();
                     }
+                    ModelWireTrace.answer(trace, effectiveBody, apiKey);
                     CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
                             effectiveBody,
                             config.modelId(),
@@ -437,6 +446,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 requestBytes,
                 CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
                 opts -> CloudPromptAssembler.buildAmbientReactionPayload(config, request, opts),
+                null,
                 token,
                 (bodyText, retryCount, usedOptions) -> {
                     AmbientReactionResult parsed = CloudReplyParser.parseAmbientReactionResponse(
@@ -541,6 +551,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 requestBytes,
                 MAX_REQUEST_BYTES,
                 opts -> CloudPromptAssembler.buildConnectionProbePayload(candidateConfig, opts),
+                null,
                 CancellationToken.NONE,
                 (bodyText, retryCount, usedOptions) -> {
                     CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
@@ -1152,6 +1163,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             byte[] initialRequestBytes,
             int maxRequestBytes,
             Function<CloudPromptAssembler.RequestProtocolOptions, JsonObject> payloadBuilder,
+            Consumer<String> trace,
             CancellationToken token,
             AttemptResponseParser<T> responseParser) {
         if (shutdown.get()) {
@@ -1189,6 +1201,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 apiKey,
                 initialRequestBytes,
                 initialOptions.useResponsesApi(),
+                trace,
                 token,
                 bodyText -> responseParser.parse(bodyText, 0, initialOptions));
         activeAttemptRef.set(firstAttempt);
@@ -1302,6 +1315,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                         apiKey,
                         retryBytes,
                         switchedToResponses,
+                        trace,
                         token,
                         bodyText -> responseParser.parse(bodyText, 1, adaptation.nextOptions()));
                 activeAttemptRef.set(secondAttempt);
@@ -1574,6 +1588,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             String apiKey,
             byte[] requestBytes,
             boolean captureEndpointMissing,
+            Consumer<String> trace,
             CancellationToken token,
             ResponseBodyParser<T> responseParser) {
         if (shutdown.get()) {
@@ -1602,6 +1617,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         CompletableFuture<HttpResponse<InputStream>> httpFuture;
         try {
             httpFuture = httpClient.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+            ModelWireTrace.request(trace, endpointUri.getPath().endsWith("/responses"), requestBytes, apiKey);
         } catch (Throwable ex) {
             LOGGER.debug("Cloud HTTP sendAsync failed synchronously for {}: {}",
                     safeEndpoint, SecretRedactor.redactThrowable(ex, apiKey));
@@ -1710,6 +1726,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
                 String bodyText = new String(bodyBytes, StandardCharsets.UTF_8);
                 int status = response.statusCode();
+                if (trace != null) trace.accept("HTTP " + status);
                 if (status < 200 || status >= 300) {
                     if (status == 400 || (captureEndpointMissing && (status == 404 || status == 405))) {
                         closeQuietly(activeStream.getAndSet(null));

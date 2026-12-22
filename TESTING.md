@@ -22,6 +22,10 @@ All default automated commands explicitly unset the 7 opt-in and API-key environ
 
 ---
 
+### Developer-only model diagnostics
+
+See [the diagnostic baseline](docs/diagnostic-baseline.md) for dual opt-in capture, privacy limits and offline A/B/C controls against recorded D. Run `python3 -B -m unittest discover -s scripts -p test_trace_controls.py` for the offline converter.
+
 ### Wave 7 agent-core regressions
 
 Run `./gradlew test --tests '*Wave7*' --tests '*OpenAiResponsesAdaptationTest' --tests '*ModpackCatalogCaptureTest' --tests '*NeoForgeModInspectionServiceTest' --tests '*TurnTraceRecorderTest' --tests '*LocalGuideReloadListenerTest' --offline` from `mod/` with all 7 opt-in and API-key environment variables unset. These tests cover the native tool-calling loop, HTTP `400` fallback (including adaptive stateless `/v1/responses` switching, `reasoning_effort: "none"` fallback, retry-cache convergence, and replay-cache hygiene), `finish_reason=length` recovery, dangling-promise and untrusted-data guards, 300-mod catalog/inspection/ASM safety, Patchouli/Markdown/`lang_info` guides, external wiki/table extraction, `TurnTraceRecorder`, UX status/IME/copy, and 3-persona parity using simulated loopback HTTP boundaries (no third-party guide assets required). See [Wave 7](docs/wave7.md) for the full verification report and disposable real-asset probe.
